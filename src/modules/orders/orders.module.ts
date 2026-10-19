@@ -8,6 +8,9 @@ import { InventoryModule } from '@/modules/inventory/inventory.module';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { Product } from '@/modules/catalog/entities/product.entity';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
+import { SmartCard } from '@/modules/cards/entities/smart-card.entity';
+import { StudentProfile } from '@/modules/students/entities/student-profile.entity';
+import { User } from '@/modules/users/entities/user.entity';
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
 import { OrderStatusHistory } from '@/modules/orders/entities/order-status-history.entity';
 import { Order } from '@/modules/orders/entities/order.entity';
@@ -18,7 +21,7 @@ import { VendorsModule } from '@/modules/vendors/vendors.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Order, OrderItem, OrderStatusHistory, Product, ProductVariant]),
+    TypeOrmModule.forFeature([Order, OrderItem, OrderStatusHistory, Product, ProductVariant, SmartCard, StudentProfile, User]),
     CartModule,
     CardDiscountsModule,
     CouponsModule,
