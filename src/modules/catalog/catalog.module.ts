@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
 import { InventoryModule } from '@/modules/inventory/inventory.module';
 import { MediaModule } from '@/modules/media/media.module';
+import { ReviewsModule } from '@/modules/reviews/reviews.module';
 import { VendorsModule } from '@/modules/vendors/vendors.module';
 import { BrandsController } from '@/modules/catalog/brands.controller';
 import { BrandsService } from '@/modules/catalog/brands.service';
@@ -21,6 +22,7 @@ import { ProductsService } from '@/modules/catalog/products.service';
     TypeOrmModule.forFeature([Brand, Category, Product, ProductVariant, ProductImage]),
     InventoryModule,
     MediaModule,
+    ReviewsModule,
     VendorsModule,
     AuditLogModule,
   ],
