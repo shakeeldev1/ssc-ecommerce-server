@@ -8,7 +8,7 @@ import { InventoryModule } from '@/modules/inventory/inventory.module';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { Product } from '@/modules/catalog/entities/product.entity';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
-import { SmartCard } from '@/modules/cards/entities/smart-card.entity';
+import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
 import { StudentProfile } from '@/modules/students/entities/student-profile.entity';
 import { User } from '@/modules/users/entities/user.entity';
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
