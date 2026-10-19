@@ -5,6 +5,7 @@ import { CardDiscountType } from '@/modules/card-discounts/enums/card-discount-t
 export interface CardHolderEligibility {
   holderType: ExternalHolderType;
   cardNumber: string;
+  cardExpiresAt: Date | null;
   discountType: CardDiscountType;
   discountPercent: number;
   discountAmount: number;

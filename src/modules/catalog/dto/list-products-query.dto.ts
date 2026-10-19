@@ -1,6 +1,14 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+
+enum SortOption {
+  RELEVANCE = 'relevance',
+  PRICE_ASC = 'price-asc',
+  PRICE_DESC = 'price-desc',
+  NEWEST = 'newest',
+  RATING = 'rating',
+}
 
 export class ListProductsQueryDto {
   @ApiPropertyOptional()
@@ -49,4 +57,13 @@ export class ListProductsQueryDto {
   @Min(1)
   @Max(100)
   limit?: number = 20;
+
+  @ApiPropertyOptional({
+    enum: SortOption,
+    default: 'relevance',
+    description: 'Sort products by relevance, price, newest, or rating',
+  })
+  @IsOptional()
+  @IsEnum(SortOption)
+  sort?: SortOption = SortOption.RELEVANCE;
 }

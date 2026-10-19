@@ -125,9 +125,15 @@ export class CardDiscountsService {
       return null;
     }
 
+    // Fetch card expiry date.
+    const card = await this.cardsRepository.findOne({
+      where: { cardNumber: holder.cardNumber },
+    });
+
     return {
       holderType: holder.holderType,
       cardNumber: holder.cardNumber,
+      cardExpiresAt: card?.expiresAt ?? null,
       discountType: setting.discountType,
       discountPercent: setting.discountPercent,
       discountAmount: setting.discountAmount,

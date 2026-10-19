@@ -18,8 +18,14 @@ import { InventoryService } from '@/modules/inventory/inventory.service';
 import { MediaService } from '@/modules/media/media.service';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 import { VendorsService } from '@/modules/vendors/vendors.service';
+import { ReviewsService } from '@/modules/reviews/reviews.service';
 
-const PRODUCT_RELATIONS = { variants: true, images: true, category: true, brand: true };
+const PRODUCT_RELATIONS = {
+  variants: { inventory: true },
+  images: true,
+  category: true,
+  brand: true
+};
 
 @Injectable()
 export class ProductsService {
@@ -34,6 +40,7 @@ export class ProductsService {
     private readonly mediaService: MediaService,
     private readonly vendorsService: VendorsService,
     private readonly auditLogService: AuditLogService,
+    private readonly reviewsService: ReviewsService,
   ) {}
 
   async create(dto: CreateProductDto, actor: AuthenticatedUser): Promise<Product> {
@@ -92,15 +99,55 @@ export class ProductsService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
 
+    // Determine sort order based on query parameter
+    let orderBy: Record<string, 'ASC' | 'DESC'> = { createdAt: 'DESC' };
+    switch (query.sort) {
+      case 'price-asc':
+      case 'price-desc':
+      case 'rating':
+        // These require post-fetch sorting due to aggregations
+        // Set default order; will be overridden after fetch
+        orderBy = { createdAt: 'DESC' };
+        break;
+      case 'newest':
+        orderBy = { createdAt: 'DESC' };
+        break;
+      case 'relevance':
+      default:
+        orderBy = { createdAt: 'DESC' };
+        break;
+    }
+
     const [items, total] = await this.productsRepository.findAndCount({
       where,
       relations: PRODUCT_RELATIONS,
-      order: { createdAt: 'DESC' },
+      order: orderBy,
       skip: (page - 1) * limit,
       take: limit,
     });
 
-    return { items, total, page, limit };
+    // Enrich products with rating stats and perform advanced sorting
+    const itemsWithStats = await Promise.all(
+      items.map(async (product) => ({
+        ...product,
+        ratingStats: await this.reviewsService.getRatingStats(product.id),
+      }))
+    );
+
+    // Apply advanced sorting if needed (after fetching all data with ratings)
+    if (query.sort === 'price-asc' || query.sort === 'price-desc') {
+      itemsWithStats.sort((a, b) => {
+        const priceA = Math.min(...a.variants.map((v) => v.price));
+        const priceB = Math.min(...b.variants.map((v) => v.price));
+        return query.sort === 'price-asc' ? priceA - priceB : priceB - priceA;
+      });
+    } else if (query.sort === 'rating') {
+      itemsWithStats.sort(
+        (a, b) => (b.ratingStats?.averageRating || 0) - (a.ratingStats?.averageRating || 0)
+      );
+    }
+
+    return { items: itemsWithStats, total, page, limit };
   }
 
   /** Admin: every product including inactive/draft listings, with the same filters as the public list. */
@@ -125,7 +172,15 @@ export class ProductsService {
       take: limit,
     });
 
-    return { items, total, page, limit };
+    // Enrich with rating stats
+    const itemsWithStats = await Promise.all(
+      items.map(async (product) => ({
+        ...product,
+        ratingStats: await this.reviewsService.getRatingStats(product.id),
+      }))
+    );
+
+    return { items: itemsWithStats, total, page, limit };
   }
 
   /**

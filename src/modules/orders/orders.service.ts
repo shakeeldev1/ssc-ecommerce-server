@@ -38,6 +38,9 @@ import { InventoryService } from '@/modules/inventory/inventory.service';
 import { NotificationsService } from '@/modules/notifications/notifications.service';
 import { TaxService } from '@/modules/tax/tax.service';
 import { VendorsService } from '@/modules/vendors/vendors.service';
+import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
+import { StudentProfile } from '@/modules/students/entities/student-profile.entity';
+import { User } from '@/modules/users/entities/user.entity';
 
 const ORDER_RELATIONS = { items: true, statusHistory: true };
 
@@ -61,6 +64,12 @@ export class OrdersService {
     private readonly productsRepository: Repository<Product>,
     @InjectRepository(ProductVariant)
     private readonly variantsRepository: Repository<ProductVariant>,
+    @InjectRepository(SmartCard)
+    private readonly smartCardsRepository: Repository<SmartCard>,
+    @InjectRepository(StudentProfile)
+    private readonly studentProfilesRepository: Repository<StudentProfile>,
+    @InjectRepository(User)
+    private readonly usersRepository: Repository<User>,
     private readonly vendorsService: VendorsService,
     private readonly cartService: CartService,
     private readonly inventoryService: InventoryService,
@@ -89,6 +98,36 @@ export class OrdersService {
     );
     const cardDiscountAmount = cardDiscount.discountAmount;
     const isStudent = await this.cardDiscountsService.isVerifiedSchoolStudent(userId);
+
+    // Fetch card metadata (number, expiry, holder name) if card discount applied.
+    let smartCardNumber: string | null = null;
+    let cardExpiresAt: Date | null = null;
+    let cardHolderName: string | null = null;
+
+    if (cardDiscountAmount > 0 && cardDiscount.eligibility) {
+      smartCardNumber = cardDiscount.eligibility.cardNumber;
+
+      // Get card expiry and holder info.
+      const smartCard = await this.smartCardsRepository.findOne({
+        where: { cardNumber: cardDiscount.eligibility.cardNumber },
+        relations: { studentProfile: true },
+      });
+
+      if (smartCard) {
+        cardExpiresAt = smartCard.expiresAt;
+
+        // Card holder name: institution for students, user name for individuals.
+        if (cardDiscount.eligibility.holderType === 'student' && smartCard.studentProfile) {
+          cardHolderName =
+            smartCard.studentProfile.externalInstitutionName ||
+            smartCard.studentProfile.institution?.name ||
+            null;
+        } else {
+          const user = await this.usersRepository.findOne({ where: { id: userId } });
+          cardHolderName = user?.fullName ?? null;
+        }
+      }
+    }
 
     let discountAmount = 0;
     let appliedCouponId: string | null = null;
@@ -151,6 +190,9 @@ export class OrdersService {
         cardDiscountPercent: cardDiscount.eligibility?.discountPercent ?? null,
         cardHolderType:
           cardDiscountAmount > 0 ? (cardDiscount.eligibility?.holderType ?? null) : null,
+        smartCardNumber,
+        cardExpiresAt,
+        cardHolderName,
         shippingAmount,
         taxAmount,
         taxBreakdown,

@@ -92,6 +92,18 @@ export class Order {
   @Column({ type: 'varchar', length: 16, name: 'card_holder_type', nullable: true })
   cardHolderType: string | null;
 
+  /** The card number used for this order's discount (e.g., "SCC-2024-123456"). */
+  @Column({ type: 'varchar', length: 64, name: 'smart_card_number', nullable: true })
+  smartCardNumber: string | null;
+
+  /** When the card used in this order expires. */
+  @Column({ type: 'timestamp', name: 'card_expires_at', nullable: true })
+  cardExpiresAt: Date | null;
+
+  /** Card holder name: school/institution name for students, or individual's name. */
+  @Column({ type: 'varchar', length: 128, name: 'card_holder_name', nullable: true })
+  cardHolderName: string | null;
+
   @Column({
     type: 'numeric',
     precision: 12,

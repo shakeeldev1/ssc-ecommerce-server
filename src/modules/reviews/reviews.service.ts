@@ -98,6 +98,21 @@ export class ReviewsService {
     return { ...review, status };
   }
 
+  async getRatingStats(productId: string): Promise<{ averageRating: number; totalReviews: number }> {
+    const reviews = await this.reviewsRepository.find({
+      where: { productId, status: ReviewStatus.APPROVED },
+    });
+
+    if (reviews.length === 0) {
+      return { averageRating: 0, totalReviews: 0 };
+    }
+
+    const totalRating = reviews.reduce((sum, review) => sum + review.rating, 0);
+    const averageRating = Math.round((totalRating / reviews.length) * 10) / 10;
+
+    return { averageRating, totalReviews: reviews.length };
+  }
+
   private async findDeliveredOrderForProduct(
     userId: string,
     productId: string,

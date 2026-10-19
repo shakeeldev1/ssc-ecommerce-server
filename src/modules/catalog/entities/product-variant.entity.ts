@@ -5,10 +5,12 @@ import {
   Index,
   JoinColumn,
   ManyToOne,
+  OneToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 import { Product } from '@/modules/catalog/entities/product.entity';
+import { Inventory } from '@/modules/inventory/entities/inventory.entity';
 
 const decimalTransformer = {
   to: (value?: number) => value,
@@ -66,4 +68,7 @@ export class ProductVariant {
 
   @UpdateDateColumn({ name: 'updated_at' })
   updatedAt: Date;
+
+  @OneToOne(() => Inventory, (inventory) => inventory.productVariant)
+  inventory: Inventory;
 }
