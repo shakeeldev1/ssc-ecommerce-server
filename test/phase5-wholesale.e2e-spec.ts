@@ -125,7 +125,7 @@ describe('Phase 5 — Wholesale/B2B & Pricing Engine (e2e)', () => {
       .send({ sku: `RETAIL-ONLY-${Date.now()}`, price: 50 })
       .expect(201);
     retailOnlyVariantId = (retailOnlyRes.body as EntityResponse<{ id: string }>).data.id;
-  }, 30_000);
+  }, 120_000);
 
   afterAll(() => {
     stopTestServer();

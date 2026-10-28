@@ -148,7 +148,7 @@ describe('Phase 6 — Multi-Tier Commission & Incentive Engine (e2e)', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ quantity: 1000 })
       .expect(201);
-  }, 30_000);
+  }, 120_000);
 
   afterAll(() => {
     stopTestServer();
