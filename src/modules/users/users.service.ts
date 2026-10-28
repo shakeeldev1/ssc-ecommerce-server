@@ -60,10 +60,12 @@ export class UsersService {
   }
 
   async markEmailVerified(id: string): Promise<void> {
-    await this.usersRepository.update(id, {
-      isEmailVerified: true,
-      status: UserStatus.ACTIVE,
-    });
+    await this.usersRepository.update(id, { isEmailVerified: true });
+    // Only a new account becomes ACTIVE here; a suspended or blocked account keeps its status.
+    await this.usersRepository.update(
+      { id, status: UserStatus.PENDING_VERIFICATION },
+      { status: UserStatus.ACTIVE },
+    );
   }
 
   async setPassword(id: string, passwordHash: string): Promise<void> {

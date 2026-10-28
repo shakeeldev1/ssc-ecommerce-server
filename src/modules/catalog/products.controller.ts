@@ -1,18 +1,4 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  Patch,
-  Post,
-  Query,
-  UploadedFile,
-  UseInterceptors,
-} from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UploadedFile, UseInterceptors, ParseUUIDPipe } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -27,6 +13,7 @@ import { ListProductsQueryDto } from '@/modules/catalog/dto/list-products-query.
 import { UpdateProductApprovalDto } from '@/modules/catalog/dto/update-product-approval.dto';
 import { UpdateProductVariantDto } from '@/modules/catalog/dto/update-product-variant.dto';
 import { UpdateProductDto } from '@/modules/catalog/dto/update-product.dto';
+import { ProductApprovalHistory } from '@/modules/catalog/entities/product-approval-history.entity';
 import { ProductImage } from '@/modules/catalog/entities/product-image.entity';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { Product } from '@/modules/catalog/entities/product.entity';
@@ -68,8 +55,8 @@ export class ProductsController {
   @Public()
   @Get(':id')
   @ApiOperation({ summary: 'Get a product with its variants and images' })
-  findOne(@Param('id') id: string): Promise<Product> {
-    return this.productsService.findOrFail(id);
+  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Product> {
+    return this.productsService.findPublicOrFail(id);
   }
 
   @ApiBearerAuth()
@@ -88,7 +75,7 @@ export class ProductsController {
   @ApiOperation({ summary: 'Update a product' })
   update(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateProductDto,
   ): Promise<Product> {
     return this.productsService.update(id, dto, user);
@@ -100,7 +87,7 @@ export class ProductsController {
   @ApiOperation({ summary: 'Add a variant (SKU) to a product' })
   createVariant(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') productId: string,
+    @Param('id', ParseUUIDPipe) productId: string,
     @Body() dto: CreateProductVariantDto,
   ): Promise<ProductVariant> {
     return this.productsService.createVariant(productId, dto, user);
@@ -112,8 +99,8 @@ export class ProductsController {
   @ApiOperation({ summary: 'Update a variant' })
   updateVariant(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') productId: string,
-    @Param('variantId') variantId: string,
+    @Param('id', ParseUUIDPipe) productId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
     @Body() dto: UpdateProductVariantDto,
   ): Promise<ProductVariant> {
     return this.productsService.updateVariant(productId, variantId, dto, user);
@@ -132,7 +119,7 @@ export class ProductsController {
   )
   async addImage(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') productId: string,
+    @Param('id', ParseUUIDPipe) productId: string,
     @UploadedFile() file?: Express.Multer.File,
   ): Promise<ProductImage> {
     if (!file) {
@@ -151,8 +138,8 @@ export class ProductsController {
   @ApiOperation({ summary: 'Remove a product image' })
   async removeImage(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') productId: string,
-    @Param('imageId') imageId: string,
+    @Param('id', ParseUUIDPipe) productId: string,
+    @Param('imageId', ParseUUIDPipe) imageId: string,
   ): Promise<void> {
     await this.productsService.removeImage(productId, imageId, user);
   }
@@ -160,13 +147,34 @@ export class ProductsController {
   @ApiBearerAuth()
   @Roles(UserRole.SUPER_ADMIN)
   @Patch(':id/approval')
-  @ApiOperation({ summary: 'Admin: approve or reject a product for the storefront' })
+  @ApiOperation({
+    summary: 'Admin: approve, reject, or request changes on a pending product',
+  })
   setApproval(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateProductApprovalDto,
   ): Promise<Product> {
     return this.productsService.setApproval(id, dto.status, user, dto.reason);
+  }
+
+  @ApiBearerAuth()
+  @Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
+  @Post(':id/submit')
+  @ApiOperation({ summary: 'Vendor: resubmit a rejected or changes-requested product for review' })
+  submitForReview(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<Product> {
+    return this.productsService.submitForReview(id, user);
+  }
+
+  @ApiBearerAuth()
+  @Roles(...CATALOG_MANAGERS)
+  @Get(':id/approval-history')
+  @ApiOperation({ summary: 'Approval history of a product (owner or admin)' })
+  approvalHistory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ProductApprovalHistory[]> {
+    return this.productsService.approvalHistory(id, user);
   }
 
   @ApiBearerAuth()
@@ -174,7 +182,7 @@ export class ProductsController {
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a product (admin: any; vendor: their own)' })
-  async remove(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<void> {
+  async remove(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.productsService.remove(id, user);
   }
 }

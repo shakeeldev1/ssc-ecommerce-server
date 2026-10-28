@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString } from 'class-validator';
 import { ReturnRequestStatus } from '@/modules/returns/enums/return-request-status.enum';
 
 export class DecideReturnRequestDto {
@@ -11,4 +11,12 @@ export class DecideReturnRequestDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Required when approving: whether the returned item goes back into sellable stock. Decided by the admin after inspection.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  restock?: boolean;
 }

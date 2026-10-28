@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
@@ -42,7 +42,7 @@ export class ReturnsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get one return/exchange request' })
-  findOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<ReturnRequest> {
+  findOne(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<ReturnRequest> {
     if (user.role === UserRole.SUPER_ADMIN) {
       return this.returnsService.findOrFail(id);
     }
@@ -55,7 +55,7 @@ export class ReturnsController {
   })
   async getRefund(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ): Promise<Refund> {
     if (user.role === UserRole.SUPER_ADMIN) {
       return this.returnsService.getRefundForRequest(id);
@@ -69,7 +69,7 @@ export class ReturnsController {
   @ApiOperation({ summary: 'Approve or reject a return/exchange request' })
   decide(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: DecideReturnRequestDto,
   ): Promise<ReturnRequest> {
     return this.returnsService.decide(id, user.id, dto);

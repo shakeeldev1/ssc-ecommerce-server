@@ -1,9 +1,26 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { DataSource, EntityManager, FindOptionsWhere, ILike, Repository } from 'typeorm';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
+import { escapeLike } from '@/common/utils/escape-like.util';
 import { slugify } from '@/common/utils/slug.util';
+import { Configuration } from '@/config/configuration';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
+import { ProductApprovalHistory } from '@/modules/catalog/entities/product-approval-history.entity';
+import {
+  assertProductApprovalTransition,
+} from '@/modules/catalog/enums/product-approval-status.enum';
+import {
+  isMaterialPriceChange,
+  materialProductChanges,
+} from '@/modules/catalog/utils/reapproval.util';
 import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-variant.dto';
 import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
 import { ListProductsQueryDto } from '@/modules/catalog/dto/list-products-query.dto';
@@ -13,6 +30,8 @@ import { ProductImage } from '@/modules/catalog/entities/product-image.entity';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { Product } from '@/modules/catalog/entities/product.entity';
 import { ProductApprovalStatus } from '@/modules/catalog/enums/product-approval-status.enum';
+import { isProductPurchasable } from '@/modules/catalog/utils/purchasability.util';
+import { VendorStatus } from '@/modules/vendors/enums/vendor-status.enum';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { InventoryService } from '@/modules/inventory/inventory.service';
 import { MediaService } from '@/modules/media/media.service';
@@ -24,7 +43,7 @@ const PRODUCT_RELATIONS = {
   variants: { inventory: true },
   images: true,
   category: true,
-  brand: true
+  brand: true,
 };
 
 @Injectable()
@@ -41,6 +60,8 @@ export class ProductsService {
     private readonly vendorsService: VendorsService,
     private readonly auditLogService: AuditLogService,
     private readonly reviewsService: ReviewsService,
+    private readonly dataSource: DataSource,
+    private readonly configService: ConfigService<Configuration, true>,
   ) {}
 
   async create(dto: CreateProductDto, actor: AuthenticatedUser): Promise<Product> {
@@ -70,68 +91,83 @@ export class ProductsService {
     const product = await this.findOrFail(id);
     await this.assertCanManage(product, actor);
 
-    await this.productsRepository.update(id, {
-      name: dto.name,
-      description: dto.description,
-      categoryId: dto.categoryId,
-      brandId: dto.brandId,
-      isStudentDiscountEligible: dto.isStudentDiscountEligible,
-      specifications: dto.specifications,
-      isActive: dto.isActive,
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(Product).update(id, {
+        name: dto.name,
+        description: dto.description,
+        categoryId: dto.categoryId,
+        brandId: dto.brandId,
+        isStudentDiscountEligible: dto.isStudentDiscountEligible,
+        specifications: dto.specifications,
+        isActive: dto.isActive,
+      });
+
+      const changed = materialProductChanges(product, dto);
+      if (changed.length > 0) {
+        await this.sendForReapprovalIfApproved(em, product, actor, `Changed: ${changed.join(', ')}`);
+      }
+    });
+
+    await this.auditLogService.record({
+      actorUserId: actor.id,
+      action: 'product.updated',
+      entityName: 'Product',
+      entityId: id,
+      previousValue: Object.fromEntries(
+        Object.keys(dto).map((field) => [field, (product as unknown as Record<string, unknown>)[field] ?? null]),
+      ),
+      newValue: dto as unknown as Record<string, unknown>,
     });
     return this.findOrFail(id);
   }
 
   async list(query: ListProductsQueryDto): Promise<PaginatedResult<Product>> {
-    // Storefront: only live, admin-approved products are ever listed.
-    const where: FindOptionsWhere<Product> = {
-      isActive: true,
-      approvalStatus: ProductApprovalStatus.APPROVED,
-    };
-    if (query.categoryId) where.categoryId = query.categoryId;
-    if (query.brandId) where.brandId = query.brandId;
-    if (query.vendorId) where.vendorId = query.vendorId;
-    if (query.isStudentDiscountEligible !== undefined) {
-      where.isStudentDiscountEligible = query.isStudentDiscountEligible;
-    }
-    if (query.search) where.name = ILike(`%${query.search}%`);
-
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
 
-    // Determine sort order based on query parameter
-    let orderBy: Record<string, 'ASC' | 'DESC'> = { createdAt: 'DESC' };
-    switch (query.sort) {
-      case 'price-asc':
-      case 'price-desc':
-      case 'rating':
-        // These require post-fetch sorting due to aggregations
-        // Set default order; will be overridden after fetch
-        orderBy = { createdAt: 'DESC' };
-        break;
-      case 'newest':
-        orderBy = { createdAt: 'DESC' };
-        break;
-      case 'relevance':
-      default:
-        orderBy = { createdAt: 'DESC' };
-        break;
+    // Storefront: only live, admin-approved products from approved vendors (or platform-owned).
+    const qb = this.productsRepository
+      .createQueryBuilder('product')
+      .leftJoin('product.vendor', 'vendor')
+      .leftJoinAndSelect('product.variants', 'variant')
+      .leftJoinAndSelect('variant.inventory', 'inventory')
+      .leftJoinAndSelect('product.images', 'image')
+      .leftJoinAndSelect('product.category', 'category')
+      .leftJoinAndSelect('product.brand', 'brand')
+      .where('product.isActive = :isActive', { isActive: true })
+      .andWhere('product.approvalStatus = :approved', {
+        approved: ProductApprovalStatus.APPROVED,
+      })
+      .andWhere('(product.vendorId IS NULL OR vendor.status = :vendorApproved)', {
+        vendorApproved: VendorStatus.APPROVED,
+      });
+
+    if (query.categoryId)
+      qb.andWhere('product.categoryId = :categoryId', { categoryId: query.categoryId });
+    if (query.brandId) qb.andWhere('product.brandId = :brandId', { brandId: query.brandId });
+    if (query.vendorId) qb.andWhere('product.vendorId = :vendorId', { vendorId: query.vendorId });
+    if (query.isStudentDiscountEligible !== undefined) {
+      qb.andWhere('product.isStudentDiscountEligible = :studentEligible', {
+        studentEligible: query.isStudentDiscountEligible,
+      });
+    }
+    if (query.search) {
+      qb.andWhere('product.name ILIKE :search', { search: `%${escapeLike(query.search)}%` });
     }
 
-    const [items, total] = await this.productsRepository.findAndCount({
-      where,
-      relations: PRODUCT_RELATIONS,
-      order: orderBy,
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    // Price and rating sorts are applied after fetch (they depend on aggregates).
+    qb.orderBy('product.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    const [items, total] = await qb.getManyAndCount();
 
     // Enrich products with rating stats and perform advanced sorting
     const itemsWithStats = await Promise.all(
       items.map(async (product) => ({
         ...product,
         ratingStats: await this.reviewsService.getRatingStats(product.id),
-      }))
+      })),
     );
 
     // Apply advanced sorting if needed (after fetching all data with ratings)
@@ -143,7 +179,7 @@ export class ProductsService {
       });
     } else if (query.sort === 'rating') {
       itemsWithStats.sort(
-        (a, b) => (b.ratingStats?.averageRating || 0) - (a.ratingStats?.averageRating || 0)
+        (a, b) => (b.ratingStats?.averageRating || 0) - (a.ratingStats?.averageRating || 0),
       );
     }
 
@@ -159,7 +195,7 @@ export class ProductsService {
     if (query.isStudentDiscountEligible !== undefined) {
       where.isStudentDiscountEligible = query.isStudentDiscountEligible;
     }
-    if (query.search) where.name = ILike(`%${query.search}%`);
+    if (query.search) where.name = ILike(`%${escapeLike(query.search)}%`);
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
@@ -177,7 +213,7 @@ export class ProductsService {
       items.map(async (product) => ({
         ...product,
         ratingStats: await this.reviewsService.getRatingStats(product.id),
-      }))
+      })),
     );
 
     return { items: itemsWithStats, total, page, limit };
@@ -212,6 +248,7 @@ export class ProductsService {
   }
 
   /** Admin: approve or reject a product's storefront visibility. */
+  /** Admin decision on a pending product: approve, reject, or request changes. */
   async setApproval(
     id: string,
     status: ProductApprovalStatus,
@@ -219,22 +256,118 @@ export class ProductsService {
     reason?: string,
   ): Promise<Product> {
     const product = await this.findOrFail(id);
+    const needsReason =
+      status === ProductApprovalStatus.REJECTED || status === ProductApprovalStatus.CHANGES_REQUESTED;
+    if (needsReason && !reason?.trim()) {
+      throw new BadRequestException('A reason is required to reject a product or request changes');
+    }
 
-    await this.productsRepository.update(id, {
-      approvalStatus: status,
-      rejectionReason: status === ProductApprovalStatus.REJECTED ? (reason ?? null) : null,
-    });
-
-    await this.auditLogService.record({
-      actorUserId: actor.id,
-      action: `product.${status}`,
-      entityName: 'Product',
-      entityId: id,
-      previousValue: { approvalStatus: product.approvalStatus },
-      newValue: { approvalStatus: status, ...(reason ? { reason } : {}) },
-    });
-
+    await this.dataSource.transaction((em) =>
+      this.transitionApproval(em, id, product.approvalStatus, status, actor.id, reason?.trim() ?? null),
+    );
     return this.findOrFail(id);
+  }
+
+  /** Vendor resubmits a rejected or changes-requested product for another review. */
+  async submitForReview(id: string, actor: AuthenticatedUser): Promise<Product> {
+    const product = await this.findOrFail(id);
+    await this.assertCanManage(product, actor);
+    // Approved products only return to review through a material edit, never by a manual submit.
+    const resubmittable =
+      product.approvalStatus === ProductApprovalStatus.REJECTED ||
+      product.approvalStatus === ProductApprovalStatus.CHANGES_REQUESTED;
+    if (!resubmittable) {
+      throw new BadRequestException('Only a rejected or changes-requested product can be resubmitted');
+    }
+
+    await this.dataSource.transaction((em) =>
+      this.transitionApproval(
+        em,
+        id,
+        product.approvalStatus,
+        ProductApprovalStatus.PENDING,
+        actor.id,
+        null,
+      ),
+    );
+    return this.findOrFail(id);
+  }
+
+  /** Approval history, newest first. Admins see who made each change; vendors do not. */
+  async approvalHistory(id: string, actor: AuthenticatedUser): Promise<ProductApprovalHistory[]> {
+    const product = await this.findOrFail(id);
+    await this.assertCanManage(product, actor);
+
+    const rows = await this.dataSource.getRepository(ProductApprovalHistory).find({
+      where: { productId: id },
+      order: { createdAt: 'DESC' },
+    });
+    const isAdmin = actor.role === UserRole.SUPER_ADMIN;
+    return rows.map((row) => ({ ...row, actorUserId: isAdmin ? row.actorUserId : null }));
+  }
+
+  /**
+   * Moves a product between approval states in `em`: one conditional update (so two racing
+   * decisions cannot both apply), a history row, and an audit entry.
+   */
+  private async transitionApproval(
+    em: EntityManager,
+    productId: string,
+    from: ProductApprovalStatus,
+    to: ProductApprovalStatus,
+    actorUserId: string | null,
+    reason: string | null,
+  ): Promise<void> {
+    assertProductApprovalTransition(from, to);
+
+    const keepsFeedback =
+      to === ProductApprovalStatus.REJECTED || to === ProductApprovalStatus.CHANGES_REQUESTED;
+    const result = await em.getRepository(Product).update(
+      { id: productId, approvalStatus: from },
+      { approvalStatus: to, rejectionReason: keepsFeedback ? reason : null },
+    );
+    if (!result.affected) {
+      throw new ConflictException('This product changed while you were working on it. Reload and try again.');
+    }
+
+    const history = em.getRepository(ProductApprovalHistory);
+    await history.save(
+      history.create({ productId, fromStatus: from, toStatus: to, actorUserId, reason }),
+    );
+    await this.auditLogService.record({
+      actorUserId,
+      action: `product.${to}`,
+      entityName: 'Product',
+      entityId: productId,
+      previousValue: { approvalStatus: from },
+      newValue: { approvalStatus: to, ...(reason ? { reason } : {}) },
+    });
+  }
+
+  /**
+   * A vendor's material change to an approved product sends it back for review. Admin edits never
+   * do, since the admin is the reviewer.
+   */
+  private async sendForReapprovalIfApproved(
+    em: EntityManager,
+    product: Product,
+    actor: AuthenticatedUser,
+    reason: string,
+  ): Promise<void> {
+    if (actor.role === UserRole.SUPER_ADMIN || product.vendorId === null) {
+      return;
+    }
+    if (product.approvalStatus !== ProductApprovalStatus.APPROVED) {
+      return;
+    }
+    await this.transitionApproval(
+      em,
+      product.id,
+      ProductApprovalStatus.APPROVED,
+      ProductApprovalStatus.PENDING,
+      actor.id,
+      reason,
+    );
   }
 
   countActive(): Promise<number> {
@@ -260,6 +393,22 @@ export class ProductsService {
       throw new NotFoundException('Product not found');
     }
     return product;
+  }
+
+  /**
+   * Storefront detail view. Anything not purchasable (pending, rejected, inactive,
+   * or from an unapproved vendor) is reported as not found, and vendor and
+   * moderation fields are stripped from the response.
+   */
+  async findPublicOrFail(id: string): Promise<Product> {
+    const product = await this.productsRepository.findOne({
+      where: { id },
+      relations: { ...PRODUCT_RELATIONS, vendor: true },
+    });
+    if (!product || !isProductPurchasable(product)) {
+      throw new NotFoundException('Product not found');
+    }
+    return { ...product, rejectionReason: null, vendor: null };
   }
 
   async createVariant(
@@ -296,7 +445,23 @@ export class ProductsService {
     await this.assertCanManage(product, actor);
 
     const variant = await this.findVariantOrFail(productId, variantId);
-    await this.variantsRepository.update(variant.id, dto);
+    const threshold = this.configService.get('catalog', { infer: true }).priceChangeReapprovalPercent;
+
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(ProductVariant).update(variant.id, dto);
+
+      const priceChanged =
+        dto.price !== undefined &&
+        isMaterialPriceChange(Number(variant.price), dto.price, threshold);
+      if (priceChanged) {
+        await this.sendForReapprovalIfApproved(
+          em,
+          product,
+          actor,
+          `Price changed from ${variant.price} to ${dto.price}`,
+        );
+      }
+    });
     return this.findVariantOrFail(productId, variantId);
   }
 
@@ -322,14 +487,18 @@ export class ProductsService {
     const uploaded = await this.mediaService.uploadImage(fileBuffer, 'product-images');
     const existingCount = await this.imagesRepository.count({ where: { productId } });
 
-    return this.imagesRepository.save(
-      this.imagesRepository.create({
-        productId,
-        url: uploaded.url,
-        publicId: uploaded.publicId,
-        isPrimary: existingCount === 0,
-      }),
-    );
+    return this.dataSource.transaction(async (em) => {
+      const image = await em.getRepository(ProductImage).save(
+        em.getRepository(ProductImage).create({
+          productId,
+          url: uploaded.url,
+          publicId: uploaded.publicId,
+          isPrimary: existingCount === 0,
+        }),
+      );
+      await this.sendForReapprovalIfApproved(em, product, actor, 'Image added');
+      return image;
+    });
   }
 
   async removeImage(productId: string, imageId: string, actor: AuthenticatedUser): Promise<void> {
@@ -342,7 +511,10 @@ export class ProductsService {
     }
 
     await this.mediaService.deleteImage(image.publicId);
-    await this.imagesRepository.delete(imageId);
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(ProductImage).delete(imageId);
+      await this.sendForReapprovalIfApproved(em, product, actor, 'Image removed');
+    });
   }
 
   private async generateUniqueSlug(name: string): Promise<string> {

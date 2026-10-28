@@ -1,15 +1,4 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Get,
-  Param,
-  Patch,
-  Post,
-  Query,
-  UploadedFile,
-  UseInterceptors,
-} from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors, ParseUUIDPipe } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -49,6 +38,14 @@ export class VendorsController {
   @ApiOperation({ summary: "Get the current user's vendor application/profile" })
   getMine(@CurrentUser() user: AuthenticatedUser): Promise<Vendor> {
     return this.vendorsService.getForUser(user.id);
+  }
+
+  @Post('me/resubmit')
+  @ApiBearerAuth()
+  @Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
+  @ApiOperation({ summary: 'Resubmit a rejected application for review' })
+  resubmit(@CurrentUser() user: AuthenticatedUser): Promise<Vendor> {
+    return this.vendorsService.resubmit(user.id);
   }
 
   @Patch('me')
@@ -138,7 +135,7 @@ export class VendorsController {
   @Roles(UserRole.SUPER_ADMIN)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get one vendor application (with documents)' })
-  findOne(@Param('id') id: string): Promise<Vendor> {
+  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Vendor> {
     return this.vendorsService.findOrFail(id);
   }
 
@@ -148,7 +145,7 @@ export class VendorsController {
   @ApiOperation({ summary: 'Approve, reject, suspend, block or deactivate a vendor' })
   updateStatus(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateVendorStatusDto,
   ): Promise<Vendor> {
     return this.vendorsService.updateStatus(id, dto.status, user.id, dto.reason);

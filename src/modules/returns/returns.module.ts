@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { CommissionModule } from '@/modules/commission/commission.module';
 import { InventoryModule } from '@/modules/inventory/inventory.module';
@@ -25,6 +26,7 @@ import { WholesaleModule } from '@/modules/wholesale/wholesale.module';
     WholesaleModule,
     InventoryModule,
     CommissionModule,
+    AuditLogModule,
   ],
   controllers: [ReturnsController],
   providers: [ReturnsService],

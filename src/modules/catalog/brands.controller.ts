@@ -1,14 +1,4 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Get,
-  Param,
-  Patch,
-  Post,
-  UploadedFile,
-  UseInterceptors,
-} from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, UploadedFile, UseInterceptors, ParseUUIDPipe } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -46,7 +36,7 @@ export class BrandsController {
   @Roles(UserRole.SUPER_ADMIN)
   @Patch(':id')
   @ApiOperation({ summary: 'Update a brand' })
-  update(@Param('id') id: string, @Body() dto: UpdateBrandDto): Promise<Brand> {
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateBrandDto): Promise<Brand> {
     return this.brandsService.update(id, dto);
   }
 
@@ -61,7 +51,7 @@ export class BrandsController {
       limits: { fileSize: MAX_LOGO_SIZE_BYTES },
     }),
   )
-  uploadLogo(@Param('id') id: string, @UploadedFile() file?: Express.Multer.File): Promise<Brand> {
+  uploadLogo(@Param('id', ParseUUIDPipe) id: string, @UploadedFile() file?: Express.Multer.File): Promise<Brand> {
     if (!file) {
       throw new BadRequestException('A "logo" file is required');
     }

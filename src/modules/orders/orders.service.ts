@@ -1,15 +1,20 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
+import { Configuration } from '@/config/configuration';
+import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { Product } from '@/modules/catalog/entities/product.entity';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { ProductApprovalStatus } from '@/modules/catalog/enums/product-approval-status.enum';
+import { findUnpurchasableVariantIds } from '@/modules/catalog/utils/purchasability.util';
 import { VendorAnalytics } from '@/modules/orders/interfaces/vendor-analytics.interface';
 import { CardDiscountsService } from '@/modules/card-discounts/card-discounts.service';
 import { CartService } from '@/modules/cart/cart.service';
@@ -46,10 +51,12 @@ const ORDER_RELATIONS = { items: true, statusHistory: true };
 
 const roundMoney = (value: number): number => Math.round(value * 100) / 100;
 
-interface ConsumedLine {
-  productVariantId: string;
-  quantity: number;
-}
+/** Vendors can only fulfil lines of an order that has been paid for and is not closed. */
+const FULFILLABLE_ORDER_STATUSES: readonly OrderStatus[] = [
+  OrderStatus.CONFIRMED,
+  OrderStatus.PROCESSING,
+  OrderStatus.SHIPPED,
+];
 
 @Injectable()
 export class OrdersService {
@@ -58,8 +65,6 @@ export class OrdersService {
     private readonly ordersRepository: Repository<Order>,
     @InjectRepository(OrderItem)
     private readonly orderItemsRepository: Repository<OrderItem>,
-    @InjectRepository(OrderStatusHistory)
-    private readonly statusHistoryRepository: Repository<OrderStatusHistory>,
     @InjectRepository(Product)
     private readonly productsRepository: Repository<Product>,
     @InjectRepository(ProductVariant)
@@ -78,13 +83,93 @@ export class OrdersService {
     private readonly commissionService: CommissionService,
     private readonly taxService: TaxService,
     private readonly notificationsService: NotificationsService,
+    private readonly configService: ConfigService<Configuration, true>,
+    private readonly dataSource: DataSource,
+    private readonly auditLogService: AuditLogService,
   ) {}
 
-  async checkout(userId: string, dto: CheckoutDto): Promise<Order> {
-    const cart = await this.cartService.getSummary(userId);
+  private isPaymentStubAllowed(): boolean {
+    return this.configService.get('payments', { infer: true }).allowStub;
+  }
+
+  /** Throws if any cart line is no longer purchasable (product or vendor state changed). */
+  private async assertCartPurchasable(em: EntityManager, variantIds: string[]): Promise<void> {
+    const variants = await em.getRepository(ProductVariant).find({
+      where: { id: In(variantIds) },
+      relations: { product: { vendor: true } },
+    });
+    const unavailable = findUnpurchasableVariantIds(variants, variantIds);
+    if (unavailable.length > 0) {
+      throw new ConflictException({
+        message: 'Some items in your cart are no longer available. Please review your cart.',
+        unavailableVariantIds: unavailable,
+      });
+    }
+  }
+
+  async checkout(userId: string, dto: CheckoutDto, idempotencyKey?: string): Promise<Order> {
+    if (dto.paymentMethod === PaymentMethod.ONLINE_STUB && !this.isPaymentStubAllowed()) {
+      throw new BadRequestException(
+        'Online payment is not available yet. Please choose cash on delivery.',
+      );
+    }
+
+    if (idempotencyKey) {
+      const existing = await this.ordersRepository.findOne({ where: { userId, idempotencyKey } });
+      if (existing) {
+        return this.findOrFail(existing.id);
+      }
+    }
+
+    let order: Order;
+    try {
+      order = await this.dataSource.transaction((em) =>
+        this.placeOrder(em, userId, dto, idempotencyKey ?? null),
+      );
+    } catch (error) {
+      // A concurrent request with the same key may have committed first. This attempt then fails
+      // (unique violation, or an empty cart since the first one cleared it), so return that order.
+      if (idempotencyKey) {
+        const existing = await this.ordersRepository.findOne({ where: { userId, idempotencyKey } });
+        if (existing) {
+          return this.findOrFail(existing.id);
+        }
+      }
+      throw error;
+    }
+
+    await this.notificationsService.orderConfirmation(
+      order.shippingAddress.phone,
+      order.orderNumber,
+      order.totalAmount,
+    );
+
+    return this.findOrFail(order.id);
+  }
+
+  /** All writes for a checkout go through `em`, so a failure part-way leaves no order and no stock change. */
+  private async placeOrder(
+    em: EntityManager,
+    userId: string,
+    dto: CheckoutDto,
+    idempotencyKey: string | null,
+  ): Promise<Order> {
+    // Serialises concurrent checkouts of the same cart: the second waits here, then finds it empty.
+    await this.cartService.lockCart(userId, em);
+    const cart = await this.cartService.getSummary(userId, em);
     if (cart.items.length === 0) {
       throw new BadRequestException('Your cart is empty');
     }
+
+    if (dto.campaignCode && !(await this.commissionService.isKnownCampaignCode(dto.campaignCode))) {
+      throw new BadRequestException('That campaign code is not valid');
+    }
+
+    // Products can be unapproved, deactivated or unlisted after they were added to the cart.
+    await this.assertCartPurchasable(
+      em,
+      cart.items.map((item) => item.productVariantId),
+    );
 
     // Automatic Smart Card discount (admin-set rate per holder type:
     // school-linked student vs individual) on card-discount-eligible lines.
@@ -149,25 +234,23 @@ export class OrdersService {
     const taxAmount = taxBreakdown.totalTax;
     const totalAmount = Math.max(0, taxableAmount + shippingAmount + taxAmount);
 
-    const consumed: ConsumedLine[] = [];
-    try {
-      for (const item of cart.items) {
-        const reservation = await this.inventoryService.reserve(
-          item.productVariantId,
-          item.quantity,
-        );
-        await this.inventoryService.consumeReservation(reservation.id);
-        consumed.push({ productVariantId: item.productVariantId, quantity: item.quantity });
-      }
-    } catch (error) {
-      await this.rollbackConsumedLines(consumed, userId);
-      throw error;
+    // Any shortfall throws here and the whole transaction rolls back, so no partial stock is kept.
+    for (const item of cart.items) {
+      const reservation = await this.inventoryService.reserve(
+        item.productVariantId,
+        item.quantity,
+        undefined,
+        em,
+      );
+      await this.inventoryService.consumeReservation(reservation.id, em);
     }
 
     const isOnlinePaid = dto.paymentMethod === PaymentMethod.ONLINE_STUB;
     const orderNumber = generateOrderNumber();
-    const order = await this.ordersRepository.save(
-      this.ordersRepository.create({
+    const orders = em.getRepository(Order);
+    const order = await orders.save(
+      orders.create({
+        idempotencyKey,
         orderNumber,
         invoiceNumber: `INV-${orderNumber}`,
         userId,
@@ -202,11 +285,13 @@ export class OrdersService {
       }),
     );
 
-    await this.orderItemsRepository.save(
+    const orderItems = em.getRepository(OrderItem);
+    await orderItems.save(
       cart.items.map((item) =>
-        this.orderItemsRepository.create({
+        orderItems.create({
           orderId: order.id,
           productVariantId: item.productVariantId,
+          vendorId: item.productVariant.product?.vendorId ?? null,
           productName: item.productVariant.product?.name ?? item.productVariant.sku,
           sku: item.productVariant.sku,
           variantAttributes: item.productVariant.attributes,
@@ -217,8 +302,8 @@ export class OrdersService {
       ),
     );
 
-    await this.statusHistoryRepository.save(
-      this.statusHistoryRepository.create({
+    await em.getRepository(OrderStatusHistory).save(
+      em.getRepository(OrderStatusHistory).create({
         orderId: order.id,
         status: order.status,
         note: 'Order placed',
@@ -227,28 +312,25 @@ export class OrdersService {
     );
 
     if (appliedCouponId) {
-      await this.couponsService.redeem(appliedCouponId, userId, order.id);
+      await this.couponsService.redeem(appliedCouponId, userId, order.id, em);
     }
 
-    await this.cartService.clear(userId);
+    await this.cartService.clear(userId, em);
 
-    await this.commissionService.computeForOrder({
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      buyerUserId: userId,
-      // Commission is computed on the pre-tax goods value, never on the tax.
-      totalAmount: taxableAmount,
-      channel: CommissionChannel.RETAIL,
-      campaignCode: order.campaignCode,
-    });
-
-    await this.notificationsService.orderConfirmation(
-      order.shippingAddress.phone,
-      order.orderNumber,
-      order.totalAmount,
+    await this.commissionService.computeForOrder(
+      {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        buyerUserId: userId,
+        // Commission is computed on the pre-tax goods value, never on the tax.
+        totalAmount: taxableAmount,
+        channel: CommissionChannel.RETAIL,
+        campaignCode: order.campaignCode,
+      },
+      em,
     );
 
-    return this.findOrFail(order.id);
+    return order;
   }
 
   async listMine(userId: string, query: ListOrdersQueryDto): Promise<PaginatedResult<Order>> {
@@ -316,17 +398,14 @@ export class OrdersService {
   ): Promise<PaginatedResult<VendorOrderView>> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
-    const { variantIds } = await this.vendorVariantIds(userId);
-    if (variantIds.length === 0) {
-      return { items: [], total: 0, page, limit };
-    }
+    const vendorId = await this.vendorsService.getApprovedVendorIdForUser(userId);
 
     // Distinct, newest-first order ids that include one of the vendor's items.
     const idQuery = this.ordersRepository
       .createQueryBuilder('order')
       .select('order.id', 'id')
       .innerJoin('order_items', 'oi', 'oi.order_id = order.id')
-      .where('oi.product_variant_id IN (:...variantIds)', { variantIds })
+      .where('oi.vendor_id = :vendorId', { vendorId })
       .andWhere(query.status ? 'order.status = :status' : '1 = 1', { status: query.status });
 
     if (query.search?.trim()) {
@@ -354,13 +433,12 @@ export class OrdersService {
       relations: { items: true },
     });
     const byId = new Map(orders.map((order) => [order.id, order]));
-    const variantSet = new Set(variantIds);
 
     const items: VendorOrderView[] = pageIds
       .map((id) => byId.get(id))
       .filter((order): order is Order => Boolean(order))
       .map((order) => {
-        const vendorItems = order.items.filter((item) => variantSet.has(item.productVariantId));
+        const vendorItems = order.items.filter((item) => item.vendorId === vendorId);
         return {
           id: order.id,
           orderNumber: order.orderNumber,
@@ -386,25 +464,43 @@ export class OrdersService {
     itemId: string,
     status: OrderItemFulfillmentStatus,
   ): Promise<OrderItem> {
-    const { vendorId } = await this.vendorVariantIds(userId);
+    const vendorId = await this.vendorsService.getApprovedVendorIdForUser(userId);
     const item = await this.orderItemsRepository.findOne({ where: { id: itemId, orderId } });
     if (!item) {
       throw new NotFoundException('Order item not found');
     }
-    const variant = await this.variantsRepository.findOne({
-      where: { id: item.productVariantId },
-    });
-    const product = variant
-      ? await this.productsRepository.findOne({ where: { id: variant.productId } })
-      : null;
-    if (!product || product.vendorId !== vendorId) {
+    if (item.vendorId === null || item.vendorId !== vendorId) {
       throw new ForbiddenException('This item does not belong to your catalogue');
+    }
+
+    const order = await this.ordersRepository.findOneOrFail({ where: { id: orderId } });
+    if (!FULFILLABLE_ORDER_STATUSES.includes(order.status)) {
+      throw new BadRequestException(
+        'Items can only be fulfilled for confirmed, processing or shipped orders',
+      );
     }
     if (FULFILLMENT_RANK[status] < FULFILLMENT_RANK[item.fulfillmentStatus]) {
       throw new BadRequestException('Fulfillment can only move forward');
     }
 
-    await this.orderItemsRepository.update(item.id, { fulfillmentStatus: status });
+    // Conditional on the status read above, so two vendor requests cannot both apply.
+    const result = await this.orderItemsRepository.update(
+      { id: item.id, fulfillmentStatus: item.fulfillmentStatus },
+      { fulfillmentStatus: status },
+    );
+    if (!result.affected) {
+      throw new ConflictException('This item was updated while you were working on it. Reload and try again.');
+    }
+
+    await this.auditLogService.record({
+      actorUserId: userId,
+      action: 'order_item.fulfillment_updated',
+      entityName: 'OrderItem',
+      entityId: item.id,
+      previousValue: { fulfillmentStatus: item.fulfillmentStatus },
+      newValue: { fulfillmentStatus: status, orderId },
+    });
+
     return this.orderItemsRepository.findOneByOrFail({ id: item.id });
   }
 
@@ -566,7 +662,39 @@ export class OrdersService {
     note?: string,
     restock = true,
   ): Promise<Order> {
-    const order = await this.findOrFail(orderId);
+    const order = await this.dataSource.transaction((em) =>
+      this.applyStatusChange(em, orderId, nextStatus, actorUserId, note, restock),
+    );
+
+    // Notifications go out only after the change has committed.
+    const recipient = order.shippingAddress.phone;
+    if (nextStatus === OrderStatus.SHIPPED) {
+      await this.notificationsService.orderDispatched(recipient, order.orderNumber);
+    } else if (nextStatus === OrderStatus.DELIVERED) {
+      await this.notificationsService.orderDelivered(recipient, order.orderNumber);
+    }
+
+    return this.findOrFail(orderId);
+  }
+
+  private async applyStatusChange(
+    em: EntityManager,
+    orderId: string,
+    nextStatus: OrderStatus,
+    actorUserId: string,
+    note: string | undefined,
+    restock: boolean,
+  ): Promise<Order> {
+    // Row lock: concurrent transitions of one order queue here, then validate against the new status.
+    const order = await em.getRepository(Order).findOne({
+      where: { id: orderId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+    const items = await em.getRepository(OrderItem).find({ where: { orderId } });
+
     const allowed = ALLOWED_STATUS_TRANSITIONS[order.status];
     if (!allowed.includes(nextStatus)) {
       throw new BadRequestException(`Cannot move an order from ${order.status} to ${nextStatus}`);
@@ -578,42 +706,44 @@ export class OrdersService {
       }
       // Cancelled before shipment: nothing was ever received by the buyer,
       // so the sale itself is voided rather than recorded as a return.
-      for (const item of order.items) {
+      for (const item of items) {
         await this.inventoryService.voidSale(
           item.productVariantId,
           item.quantity,
           actorUserId,
           `Order ${order.orderNumber} cancelled`,
+          em,
         );
       }
     } else if (nextStatus === OrderStatus.RETURNED) {
       // A genuine post-delivery return: the sale stands, stock comes back
       // unless the returns workflow (Phase 7) says this batch is a write-off.
-      for (const item of order.items) {
+      for (const item of items) {
         await this.inventoryService.recordReturn(
           item.productVariantId,
           item.quantity,
           restock,
           actorUserId,
           `Order ${order.orderNumber} returned`,
+          em,
         );
       }
     }
 
     if (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) {
-      await this.commissionService.reverseForOrder(order.id);
+      await this.commissionService.reverseForOrder(order.id, em);
     }
 
-    if (
+    const orders = em.getRepository(Order);
+    const refunded =
       (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) &&
-      order.paymentStatus === PaymentStatus.PAID
-    ) {
-      await this.ordersRepository.update(order.id, { paymentStatus: PaymentStatus.REFUNDED });
-    }
-
-    await this.ordersRepository.update(order.id, { status: nextStatus });
-    await this.statusHistoryRepository.save(
-      this.statusHistoryRepository.create({
+      order.paymentStatus === PaymentStatus.PAID;
+    await orders.update(order.id, {
+      status: nextStatus,
+      ...(refunded ? { paymentStatus: PaymentStatus.REFUNDED } : {}),
+    });
+    await em.getRepository(OrderStatusHistory).save(
+      em.getRepository(OrderStatusHistory).create({
         orderId: order.id,
         status: nextStatus,
         note: note ?? null,
@@ -621,27 +751,6 @@ export class OrdersService {
       }),
     );
 
-    const recipient = order.shippingAddress.phone;
-    if (nextStatus === OrderStatus.SHIPPED) {
-      await this.notificationsService.orderDispatched(recipient, order.orderNumber);
-    } else if (nextStatus === OrderStatus.DELIVERED) {
-      await this.notificationsService.orderDelivered(recipient, order.orderNumber);
-    }
-
-    return this.findOrFail(orderId);
-  }
-
-  private async rollbackConsumedLines(
-    consumed: ConsumedLine[],
-    actorUserId: string,
-  ): Promise<void> {
-    for (const line of consumed) {
-      await this.inventoryService.voidSale(
-        line.productVariantId,
-        line.quantity,
-        actorUserId,
-        'Checkout rolled back: another item in the order was out of stock',
-      );
-    }
+    return orders.findOneOrFail({ where: { id: order.id }, relations: ORDER_RELATIONS });
   }
 }

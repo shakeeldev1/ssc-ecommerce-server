@@ -1,17 +1,4 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  Patch,
-  Post,
-  UploadedFile,
-  UseInterceptors,
-} from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UploadedFile, UseInterceptors, ParseUUIDPipe } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -93,7 +80,7 @@ export class StudentsController {
   @ApiOperation({ summary: 'Update an address' })
   updateAddress(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') addressId: string,
+    @Param('id', ParseUUIDPipe) addressId: string,
     @Body() dto: UpdateAddressDto,
   ): Promise<Address> {
     return this.studentsService.updateAddress(user.id, addressId, dto);
@@ -104,7 +91,7 @@ export class StudentsController {
   @ApiOperation({ summary: 'Delete an address' })
   async deleteAddress(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') addressId: string,
+    @Param('id', ParseUUIDPipe) addressId: string,
   ): Promise<void> {
     await this.studentsService.deleteAddress(user.id, addressId);
   }

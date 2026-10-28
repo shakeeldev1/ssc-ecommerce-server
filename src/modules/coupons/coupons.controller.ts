@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
@@ -40,7 +40,7 @@ export class CouponsController {
   @Patch(':id')
   @Roles(UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Update a coupon' })
-  update(@Param('id') id: string, @Body() dto: UpdateCouponDto): Promise<Coupon> {
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCouponDto): Promise<Coupon> {
     return this.couponsService.update(id, dto);
   }
 

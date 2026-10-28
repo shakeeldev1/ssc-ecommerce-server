@@ -2,8 +2,10 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
 import type { ExternalCardProfile } from '@/modules/card-activation/interfaces/student-sync-provider.interface';
+import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { DirectoryService } from '@/modules/directory/directory.service';
 import { MediaService } from '@/modules/media/media.service';
+import { AssignStudentHierarchyDto } from '@/modules/students/dto/assign-student-hierarchy.dto';
 import { CreateAddressDto } from '@/modules/students/dto/create-address.dto';
 import { UpdateAddressDto } from '@/modules/students/dto/update-address.dto';
 import { UpdateStudentProfileDto } from '@/modules/students/dto/update-student-profile.dto';
@@ -24,6 +26,7 @@ export class StudentsService {
     private readonly addressesRepository: Repository<Address>,
     private readonly directoryService: DirectoryService,
     private readonly mediaService: MediaService,
+    private readonly auditLogService: AuditLogService,
   ) {}
 
   async findOrCreateForUser(userId: string): Promise<StudentProfile> {
@@ -47,6 +50,22 @@ export class StudentsService {
   async updateProfile(userId: string, dto: UpdateStudentProfileDto): Promise<StudentProfile> {
     const profile = await this.findOrCreateForUser(userId);
 
+    await this.profilesRepository.update(profile.id, {
+      dateOfBirth: dto.dateOfBirth ?? profile.dateOfBirth,
+      gender: dto.gender ?? profile.gender,
+    });
+
+    return this.findOrCreateForUser(userId);
+  }
+
+  /** Admin: sets the school, district and region that decide a student's commission tiers. */
+  async assignHierarchy(
+    userId: string,
+    dto: AssignStudentHierarchyDto,
+    actorUserId: string,
+  ): Promise<StudentProfile> {
+    const profile = await this.findOrCreateForUser(userId);
+
     if (dto.institutionId) {
       await this.directoryService.getInstitutionOrFail(dto.institutionId);
     }
@@ -57,12 +76,24 @@ export class StudentsService {
       await this.directoryService.getRegionOrFail(dto.regionId);
     }
 
-    await this.profilesRepository.update(profile.id, {
-      institutionId: dto.institutionId ?? profile.institutionId,
-      districtId: dto.districtId ?? profile.districtId,
-      regionId: dto.regionId ?? profile.regionId,
-      dateOfBirth: dto.dateOfBirth ?? profile.dateOfBirth,
-      gender: dto.gender ?? profile.gender,
+    const next = {
+      institutionId: dto.institutionId !== undefined ? dto.institutionId : profile.institutionId,
+      districtId: dto.districtId !== undefined ? dto.districtId : profile.districtId,
+      regionId: dto.regionId !== undefined ? dto.regionId : profile.regionId,
+    };
+    await this.profilesRepository.update(profile.id, next);
+
+    await this.auditLogService.record({
+      actorUserId,
+      action: 'student.hierarchy_assigned',
+      entityName: 'StudentProfile',
+      entityId: profile.id,
+      previousValue: {
+        institutionId: profile.institutionId,
+        districtId: profile.districtId,
+        regionId: profile.regionId,
+      },
+      newValue: next,
     });
 
     return this.findOrCreateForUser(userId);

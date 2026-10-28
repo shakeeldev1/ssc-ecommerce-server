@@ -5,8 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository } from 'typeorm';
+import { DataSource, FindOptionsWhere, Repository } from 'typeorm';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
+import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { CommissionChannel } from '@/modules/commission/enums/commission-channel.enum';
 import { CommissionService } from '@/modules/commission/commission.service';
 import { InventoryService } from '@/modules/inventory/inventory.service';
@@ -40,6 +41,8 @@ export class ReturnsService {
     private readonly wholesaleOrdersService: WholesaleOrdersService,
     private readonly inventoryService: InventoryService,
     private readonly commissionService: CommissionService,
+    private readonly dataSource: DataSource,
+    private readonly auditLogService: AuditLogService,
   ) {}
 
   async create(buyerUserId: string, dto: CreateReturnRequestDto): Promise<ReturnRequest> {
@@ -77,20 +80,27 @@ export class ReturnsService {
       orderItemId = dto.orderItemId;
     }
 
-    return this.returnsRepository.save(
-      this.returnsRepository.create({
-        orderChannel: dto.orderChannel,
-        orderId: dto.orderId,
-        orderNumber: order.orderNumber,
-        buyerUserId,
-        type: dto.type,
-        reason: dto.reason,
-        restock: dto.restock ?? true,
-        orderItemId,
-        replacementVariantId:
-          dto.type === ReturnRequestType.EXCHANGE ? dto.replacementVariantId : null,
-      }),
-    );
+    try {
+      return await this.returnsRepository.save(
+        this.returnsRepository.create({
+          orderChannel: dto.orderChannel,
+          orderId: dto.orderId,
+          orderNumber: order.orderNumber,
+          buyerUserId,
+          type: dto.type,
+          reason: dto.reason,
+          orderItemId,
+          replacementVariantId:
+            dto.type === ReturnRequestType.EXCHANGE ? dto.replacementVariantId : null,
+        }),
+      );
+    } catch (error) {
+      // A partial unique index allows one open request per order; a second one fails here.
+      if ((error as { driverError?: { code?: string } }).driverError?.code === '23505') {
+        throw new BadRequestException('This order already has an open return or exchange request');
+      }
+      throw error;
+    }
   }
 
   async listMine(buyerUserId: string): Promise<ReturnRequest[]> {
@@ -136,25 +146,61 @@ export class ReturnsService {
     if (request.status !== ReturnRequestStatus.REQUESTED) {
       throw new BadRequestException('This request has already been decided');
     }
-
-    if (dto.decision === ReturnRequestStatus.APPROVED) {
-      if (request.type === ReturnRequestType.RETURN) {
-        await this.processReturn(request, actorUserId);
-      } else {
-        await this.processExchange(request, actorUserId);
-      }
+    const approving = dto.decision === ReturnRequestStatus.APPROVED;
+    if (approving && dto.restock === undefined) {
+      throw new BadRequestException(
+        'Say whether the returned item goes back into stock before approving',
+      );
     }
 
-    await this.returnsRepository.update(id, {
-      status: dto.decision,
-      decisionNote: dto.note ?? null,
-      decidedByUserId: actorUserId,
-      decidedAt: new Date(),
+    // Claim the decision first: only one caller can move the request out of REQUESTED.
+    const claimed = await this.returnsRepository.update(
+      { id, status: ReturnRequestStatus.REQUESTED },
+      {
+        status: dto.decision,
+        decisionNote: dto.note ?? null,
+        decidedByUserId: actorUserId,
+        decidedAt: new Date(),
+        ...(dto.restock !== undefined ? { restock: dto.restock } : {}),
+      },
+    );
+    if (!claimed.affected) {
+      throw new BadRequestException('This request has already been decided');
+    }
+
+    if (approving) {
+      try {
+        if (request.type === ReturnRequestType.RETURN) {
+          await this.processReturn(request, actorUserId, dto.restock as boolean);
+        } else {
+          await this.processExchange(request, actorUserId, dto.restock as boolean);
+        }
+      } catch (error) {
+        // Release the claim so the request can be decided again once the problem is fixed.
+        await this.returnsRepository.update(id, {
+          status: ReturnRequestStatus.REQUESTED,
+          decisionNote: null,
+          decidedByUserId: null,
+          decidedAt: null,
+        });
+        throw error;
+      }
+    }
+    await this.auditLogService.record({
+      actorUserId,
+      action: `return_request.${dto.decision}`,
+      entityName: 'ReturnRequest',
+      entityId: id,
+      newValue: { decision: dto.decision, restock: dto.restock ?? null, note: dto.note ?? null },
     });
     return this.findOrFail(id);
   }
 
-  private async processReturn(request: ReturnRequest, actorUserId: string): Promise<void> {
+  private async processReturn(
+    request: ReturnRequest,
+    actorUserId: string,
+    restock: boolean,
+  ): Promise<void> {
     if (request.orderChannel === CommissionChannel.RETAIL) {
       const before = await this.ordersService.findOrFail(request.orderId);
       await this.ordersService.updateStatus(
@@ -162,7 +208,7 @@ export class ReturnsService {
         OrderStatus.RETURNED,
         actorUserId,
         `Approved return request ${request.id}`,
-        request.restock,
+        restock,
       );
       await this.recordRefundIfPaid(request, before.paymentStatus, before.totalAmount);
     } else {
@@ -172,13 +218,17 @@ export class ReturnsService {
         OrderStatus.RETURNED,
         actorUserId,
         `Approved return request ${request.id}`,
-        request.restock,
+        restock,
       );
       await this.recordRefundIfPaid(request, before.paymentStatus, before.totalAmount);
     }
   }
 
-  private async processExchange(request: ReturnRequest, actorUserId: string): Promise<void> {
+  private async processExchange(
+    request: ReturnRequest,
+    actorUserId: string,
+    restock: boolean,
+  ): Promise<void> {
     const lineRepository =
       request.orderChannel === CommissionChannel.RETAIL
         ? this.orderItemsRepository
@@ -188,21 +238,27 @@ export class ReturnsService {
       throw new NotFoundException('The original order line no longer exists');
     }
 
-    await this.inventoryService.recordReturn(
-      line.productVariantId,
-      line.quantity,
-      request.restock,
-      actorUserId,
-      `Exchanged out on request ${request.id}`,
-    );
+    // One transaction: if the replacement cannot be reserved, the returned line is not restocked either.
+    await this.dataSource.transaction(async (em) => {
+      await this.inventoryService.recordReturn(
+        line.productVariantId,
+        line.quantity,
+        restock,
+        actorUserId,
+        `Exchanged out on request ${request.id}`,
+        em,
+      );
 
-    const reservation = await this.inventoryService.reserve(
-      request.replacementVariantId as string,
-      line.quantity,
-    );
-    await this.inventoryService.consumeReservation(reservation.id);
+      const reservation = await this.inventoryService.reserve(
+        request.replacementVariantId as string,
+        line.quantity,
+        undefined,
+        em,
+      );
+      await this.inventoryService.consumeReservation(reservation.id, em);
 
-    await this.commissionService.reverseForOrder(request.orderId);
+      await this.commissionService.reverseForOrder(request.orderId, em);
+    });
   }
 
   private async recordRefundIfPaid(

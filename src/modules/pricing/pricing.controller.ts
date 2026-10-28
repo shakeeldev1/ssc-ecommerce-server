@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Public } from '@/modules/auth/decorators/public.decorator';
@@ -21,7 +21,7 @@ export class PricingController {
   @Public()
   @Get('tiers')
   @ApiOperation({ summary: 'List the wholesale quantity price-breaks for a variant' })
-  listTiers(@Param('variantId') variantId: string): Promise<PriceTier[]> {
+  listTiers(@Param('variantId', ParseUUIDPipe) variantId: string): Promise<PriceTier[]> {
     return this.pricingService.listTiers(variantId);
   }
 
@@ -33,7 +33,7 @@ export class PricingController {
   })
   upsertTier(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('variantId') variantId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
     @Body() dto: UpsertPriceTierDto,
   ): Promise<PriceTier> {
     return this.pricingService.upsertTier(variantId, dto, user);
@@ -45,8 +45,8 @@ export class PricingController {
   @ApiOperation({ summary: 'Remove a price tier' })
   async deleteTier(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('variantId') variantId: string,
-    @Param('tierId') tierId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
+    @Param('tierId', ParseUUIDPipe) tierId: string,
   ): Promise<void> {
     await this.pricingService.deleteTier(variantId, tierId, user);
   }
@@ -57,7 +57,7 @@ export class PricingController {
   @ApiOperation({ summary: 'List negotiated buyer-specific prices for a variant' })
   listBuyerPrices(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('variantId') variantId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
   ): Promise<BuyerPrice[]> {
     return this.pricingService.listBuyerPrices(variantId, user);
   }
@@ -68,7 +68,7 @@ export class PricingController {
   @ApiOperation({ summary: 'Set (or update) a negotiated price for one buyer on this variant' })
   upsertBuyerPrice(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('variantId') variantId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
     @Body() dto: UpsertBuyerPriceDto,
   ): Promise<BuyerPrice> {
     return this.pricingService.upsertBuyerPrice(variantId, dto, user);

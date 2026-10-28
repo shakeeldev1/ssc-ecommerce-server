@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { CreateCouponDto } from '@/modules/coupons/dto/create-coupon.dto';
 import { UpdateCouponDto } from '@/modules/coupons/dto/update-coupon.dto';
 import { CouponRedemption } from '@/modules/coupons/entities/coupon-redemption.entity';
@@ -126,11 +126,16 @@ export class CouponsService {
   }
 
   /** Records a redemption and increments the coupon's usage count (called once an order is actually placed). */
-  async redeem(couponId: string, userId: string, orderId: string): Promise<void> {
-    await this.redemptionsRepository.save(
-      this.redemptionsRepository.create({ couponId, userId, orderId }),
-    );
-    await this.couponsRepository.increment({ id: couponId }, 'usageCount', 1);
+  async redeem(
+    couponId: string,
+    userId: string,
+    orderId: string,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const redemptions = manager ? manager.getRepository(CouponRedemption) : this.redemptionsRepository;
+    const coupons = manager ? manager.getRepository(Coupon) : this.couponsRepository;
+    await redemptions.save(redemptions.create({ couponId, userId, orderId }));
+    await coupons.increment({ id: couponId }, 'usageCount', 1);
   }
 
   private assertSaneValue(type: CouponType, value: number): void {

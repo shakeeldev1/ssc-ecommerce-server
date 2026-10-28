@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ExternalHolderType } from '@/modules/students/enums/external-holder-type.enum';
 import {
@@ -25,7 +26,7 @@ export class MockStudentSyncProvider implements StudentSyncProvider {
   private readonly pendingOtps = new Map<string, PendingOtp>();
 
   requestOtp(cardNumber: string): Promise<void> {
-    const code = Math.floor(100_000 + Math.random() * 900_000).toString();
+    const code = randomInt(100_000, 1_000_000).toString();
     this.pendingOtps.set(cardNumber, { code, expiresAt: Date.now() + OTP_TTL_MS });
     this.logger.log(`OTP for ${cardNumber} (card_verification): ${code}`);
     return Promise.resolve();

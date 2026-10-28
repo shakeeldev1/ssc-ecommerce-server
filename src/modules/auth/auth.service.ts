@@ -85,6 +85,8 @@ export class AuthService {
     }
 
     await this.usersService.markEmailVerified(user.id);
+    const current = await this.usersService.findById(user.id);
+    this.assertAccountUsable(current.status);
 
     await this.auditLogService.record({
       actorUserId: user.id,
@@ -93,7 +95,7 @@ export class AuthService {
       entityId: user.id,
     });
 
-    return this.issueTokens(user);
+    return this.issueTokens(current);
   }
 
   async login(dto: LoginDto, ipAddress?: string): Promise<AuthTokensDto> {
@@ -137,10 +139,19 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token is invalid or has expired');
     }
 
-    await this.refreshTokenRepository.update(storedToken.id, { revokedAt: new Date() });
-
+    // Check the account before rotating the token, so a suspended user cannot mint new tokens.
     const user = await this.usersService.findById(payload.sub);
+    this.assertAccountUsable(user.status);
+
+    await this.refreshTokenRepository.update(storedToken.id, { revokedAt: new Date() });
     return this.issueTokens(user);
+  }
+
+  /** Suspended and blocked accounts may not sign in, verify, or refresh tokens. */
+  private assertAccountUsable(status: UserStatus): void {
+    if (status === UserStatus.SUSPENDED || status === UserStatus.BLOCKED) {
+      throw new UnauthorizedException('This account is not active. Please contact support.');
+    }
   }
 
   async logout(refreshToken: string): Promise<void> {

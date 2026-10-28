@@ -1,13 +1,17 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
+import { Configuration } from '@/config/configuration';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
+import { findUnpurchasableVariantIds } from '@/modules/catalog/utils/purchasability.util';
 import { CommissionService } from '@/modules/commission/commission.service';
 import { CommissionChannel } from '@/modules/commission/enums/commission-channel.enum';
 import { InventoryService } from '@/modules/inventory/inventory.service';
@@ -50,13 +54,41 @@ export class WholesaleOrdersService {
     private readonly inventoryService: InventoryService,
     private readonly commissionService: CommissionService,
     private readonly taxService: TaxService,
+    private readonly configService: ConfigService<Configuration, true>,
   ) {}
+
+  private isPaymentStubAllowed(): boolean {
+    return this.configService.get('payments', { infer: true }).allowStub;
+  }
+
+  /** Throws if any requested variant is no longer purchasable (product or vendor state changed). */
+  private async assertVariantsPurchasable(variantIds: string[]): Promise<void> {
+    const variants = await this.variantsRepository.find({
+      where: { id: In(variantIds) },
+      relations: { product: { vendor: true } },
+    });
+    const unavailable = findUnpurchasableVariantIds(variants, variantIds);
+    if (unavailable.length > 0) {
+      throw new ConflictException({
+        message: 'Some items are no longer available. Please review your wholesale cart.',
+        unavailableVariantIds: unavailable,
+      });
+    }
+  }
 
   async checkout(buyerUserId: string, dto: CheckoutWholesaleDto): Promise<WholesaleOrder> {
     const cart = await this.cartService.getSummary(buyerUserId);
     if (cart.lines.length === 0) {
       throw new BadRequestException('Your wholesale cart is empty');
     }
+
+    if (dto.paymentMethod === PaymentMethod.ONLINE_STUB && !this.isPaymentStubAllowed()) {
+      throw new BadRequestException(
+        'Online payment is not available yet. Please choose cash on delivery.',
+      );
+    }
+
+    await this.assertVariantsPurchasable(cart.lines.map((line) => line.item.productVariantId));
 
     const subtotal = cart.subtotal;
     const taxBreakdown = this.taxService.computeTax(subtotal);
@@ -155,13 +187,20 @@ export class WholesaleOrdersService {
     shippingAddress: ShippingAddressDto,
     paymentMethod: PaymentMethod,
   ): Promise<WholesaleOrder> {
+    if (paymentMethod === PaymentMethod.ONLINE_STUB && !this.isPaymentStubAllowed()) {
+      throw new BadRequestException(
+        'Online payment is not available yet. Please choose cash on delivery.',
+      );
+    }
+
     const variant = await this.variantsRepository.findOne({
       where: { id: productVariantId },
-      relations: { product: true },
+      relations: { product: { vendor: true } },
     });
     if (!variant) {
       throw new NotFoundException('Product variant not found');
     }
+    await this.assertVariantsPurchasable([productVariantId]);
 
     const reservation = await this.inventoryService.reserve(productVariantId, quantity);
     await this.inventoryService.consumeReservation(reservation.id);

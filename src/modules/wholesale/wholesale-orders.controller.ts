@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
@@ -49,7 +49,7 @@ export class WholesaleOrdersController {
   @ApiOperation({
     summary: 'Get one of the current wholesale order (with items and status history)',
   })
-  getOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<WholesaleOrder> {
+  getOne(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<WholesaleOrder> {
     return this.ordersService.getForUser(user.id, id);
   }
 
@@ -58,7 +58,7 @@ export class WholesaleOrdersController {
   @ApiOperation({ summary: 'Move a wholesale order to a new status' })
   updateStatus(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateWholesaleOrderStatusDto,
   ): Promise<WholesaleOrder> {
     return this.ordersService.updateStatus(id, dto.status, user.id, dto.note);

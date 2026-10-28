@@ -1,9 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { CartItem } from '@/modules/cart/entities/cart-item.entity';
 import { CartSummary } from '@/modules/cart/interfaces/cart-summary.interface';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
+import { isProductPurchasable } from '@/modules/catalog/utils/purchasability.util';
 
 const CART_ITEM_RELATIONS = { productVariant: { product: true } };
 
@@ -16,8 +17,18 @@ export class CartService {
     private readonly variantsRepository: Repository<ProductVariant>,
   ) {}
 
-  async getSummary(userId: string): Promise<CartSummary> {
-    const items = await this.cartItemsRepository.find({
+  /** Locks this user's cart rows for the rest of the surrounding transaction (used by checkout). */
+  async lockCart(userId: string, manager: EntityManager): Promise<void> {
+    await manager.getRepository(CartItem).find({
+      where: { userId },
+      select: { id: true },
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
+  async getSummary(userId: string, manager?: EntityManager): Promise<CartSummary> {
+    const cartItems = manager ? manager.getRepository(CartItem) : this.cartItemsRepository;
+    const items = await cartItems.find({
       where: { userId },
       relations: CART_ITEM_RELATIONS,
       order: { createdAt: 'ASC' },
@@ -33,8 +44,11 @@ export class CartService {
   }
 
   async addItem(userId: string, productVariantId: string, quantity: number): Promise<CartSummary> {
-    const variant = await this.variantsRepository.findOne({ where: { id: productVariantId } });
-    if (!variant || !variant.isActive) {
+    const variant = await this.variantsRepository.findOne({
+      where: { id: productVariantId },
+      relations: { product: { vendor: true } },
+    });
+    if (!variant || !variant.isActive || !isProductPurchasable(variant.product)) {
       throw new NotFoundException('Product variant not found');
     }
 
@@ -71,8 +85,9 @@ export class CartService {
     return this.getSummary(userId);
   }
 
-  async clear(userId: string): Promise<void> {
-    await this.cartItemsRepository.delete({ userId });
+  async clear(userId: string, manager?: EntityManager): Promise<void> {
+    const cartItems = manager ? manager.getRepository(CartItem) : this.cartItemsRepository;
+    await cartItems.delete({ userId });
   }
 
   private async findItemOrFail(userId: string, productVariantId: string): Promise<CartItem> {

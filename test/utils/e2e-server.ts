@@ -2,7 +2,8 @@ import { ChildProcess, spawn } from 'node:child_process';
 import path from 'node:path';
 
 const TEST_PORT = 3100;
-const READY_TIMEOUT_MS = 20_000;
+// Cold starts of the compiled Nest app have taken ~30s on slower machines; 20s was too tight.
+const READY_TIMEOUT_MS = 60_000;
 const POLL_INTERVAL_MS = 250;
 
 export const baseUrl = `http://localhost:${TEST_PORT}/api/v1`;
@@ -52,6 +53,20 @@ export async function startTestServer(): Promise<void> {
       // immediately releasable to EARNED in tests, instead of waiting
       // real days — see CommissionService.recordEntry.
       COMMISSION_HOLD_WINDOW_DAYS: '0',
+      // The placeholder payment method is disabled by default; tests that exercise
+      // it opt in here. Production must keep this false until a real gateway exists.
+      ALLOW_PAYMENT_STUB: 'true',
+      // Pin the seed super admin to the credentials in test/utils/auth-helpers.ts,
+      // so tests do not depend on whatever admin the local .env seeds.
+      SEED_SUPER_ADMIN_EMAIL: 'admin@ssc.local',
+      SEED_SUPER_ADMIN_PASSWORD: 'SuperAdmin@123',
+      // Tests expect uploads to report "not configured" (503). Blank credentials keep that
+      // deterministic regardless of the real Cloudinary account in .env.
+      CLOUDINARY_CLOUD_NAME: '',
+      CLOUDINARY_API_KEY: '',
+      CLOUDINARY_API_SECRET: '',
+      // Production keeps the sensitive-route limit low; the suite logs in many accounts from one IP.
+      SENSITIVE_RATE_LIMIT: '100000',
     },
     stdio: ['ignore', 'pipe', 'ignore'],
   });

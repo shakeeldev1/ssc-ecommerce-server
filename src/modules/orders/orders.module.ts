@@ -17,6 +17,7 @@ import { Order } from '@/modules/orders/entities/order.entity';
 import { OrdersController } from '@/modules/orders/orders.controller';
 import { OrdersService } from '@/modules/orders/orders.service';
 import { TaxModule } from '@/modules/tax/tax.module';
+import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
 import { VendorsModule } from '@/modules/vendors/vendors.module';
 
 @Module({
@@ -30,6 +31,7 @@ import { VendorsModule } from '@/modules/vendors/vendors.module';
     TaxModule,
     NotificationsModule,
     VendorsModule,
+    AuditLogModule,
   ],
   controllers: [OrdersController],
   providers: [OrdersService],

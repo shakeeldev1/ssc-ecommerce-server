@@ -20,7 +20,14 @@ import { TransformResponseInterceptor } from '@/common/interceptors/transform-re
 export async function createApp(): Promise<NestExpressApplication> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const configService = app.get(ConfigService<Configuration, true>);
-  const { apiPrefix, corsOrigins } = configService.get('app', { infer: true });
+  const { env, apiPrefix, corsOrigins, trustProxy, sensitiveRateLimit } = configService.get('app', {
+    infer: true,
+  });
+
+  // Must be set before rate limiting, or every request on a proxy shares one client address.
+  if (trustProxy) {
+    app.set('trust proxy', 1);
+  }
 
   app.use(helmet());
   app.use(compression());
@@ -30,6 +37,26 @@ export async function createApp(): Promise<NestExpressApplication> {
       limit: 300,
       standardHeaders: true,
       legacyHeaders: false,
+    }),
+  );
+
+  // Tighter per-IP limits on routes that check credentials or send codes.
+  const sensitiveRoutes = [
+    'auth/login',
+    'auth/register',
+    'auth/verify-email',
+    'otp',
+    'card-activation',
+    'students/me/card',
+  ].map((route) => `/${apiPrefix}/v1/${route}`);
+  app.use(
+    sensitiveRoutes,
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      limit: sensitiveRateLimit,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { success: false, message: 'Too many attempts. Please wait before trying again.' },
     }),
   );
 
@@ -52,14 +79,17 @@ export async function createApp(): Promise<NestExpressApplication> {
     new ClassSerializerInterceptor(app.get(Reflector)),
   );
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Student Smart Card PAK API')
-    .setDescription('API documentation for the Student Smart Card PAK platform')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('docs', app, swaggerDocument);
+  // The full API map is for developers; production does not publish it.
+  if (env !== 'production') {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Student Smart Card PAK API')
+      .setDescription('API documentation for the Student Smart Card PAK platform')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('docs', app, swaggerDocument);
+  }
 
   return app;
 }

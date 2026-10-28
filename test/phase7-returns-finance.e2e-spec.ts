@@ -239,7 +239,7 @@ describe('Phase 7 — Returns/Refunds/Exchanges & Finance/Settlement (e2e)', () 
       await request(baseUrl)
         .patch(`/returns/${returnRequestId}/decide`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ decision: 'approved' })
+        .send({ decision: 'approved', restock: true })
         .expect(400);
     });
 
@@ -262,7 +262,7 @@ describe('Phase 7 — Returns/Refunds/Exchanges & Finance/Settlement (e2e)', () 
       await request(baseUrl)
         .patch(`/returns/${secondRequestId}/decide`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ decision: 'approved' })
+        .send({ decision: 'approved', restock: true })
         .expect(200);
 
       const orderRes = await request(baseUrl)
@@ -316,7 +316,7 @@ describe('Phase 7 — Returns/Refunds/Exchanges & Finance/Settlement (e2e)', () 
       await request(baseUrl)
         .patch(`/returns/${requestId}/decide`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ decision: 'approved' })
+        .send({ decision: 'approved', restock: true })
         .expect(200);
 
       const afterOrder = await request(baseUrl)
@@ -378,7 +378,7 @@ describe('Phase 7 — Returns/Refunds/Exchanges & Finance/Settlement (e2e)', () 
       await request(baseUrl)
         .patch(`/returns/${requestId}/decide`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ decision: 'approved' })
+        .send({ decision: 'approved', restock: true })
         .expect(200);
 
       const afterOrder = await request(baseUrl)

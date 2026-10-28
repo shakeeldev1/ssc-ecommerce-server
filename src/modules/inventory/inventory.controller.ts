@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
@@ -27,20 +27,20 @@ export class InventoryController {
 
   @Get('variants/:variantId')
   @ApiOperation({ summary: 'Get the current inventory snapshot for a variant' })
-  getByVariant(@Param('variantId') variantId: string): Promise<Inventory> {
+  getByVariant(@Param('variantId', ParseUUIDPipe) variantId: string): Promise<Inventory> {
     return this.inventoryService.getByVariantId(variantId);
   }
 
   @Get('variants/:variantId/adjustments')
   @ApiOperation({ summary: 'List the adjustment history for a variant' })
-  listAdjustments(@Param('variantId') variantId: string): Promise<InventoryAdjustment[]> {
+  listAdjustments(@Param('variantId', ParseUUIDPipe) variantId: string): Promise<InventoryAdjustment[]> {
     return this.inventoryService.listAdjustments(variantId);
   }
 
   @Post('variants/:variantId/restock')
   @ApiOperation({ summary: 'Add newly received stock' })
   restock(
-    @Param('variantId') variantId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
     @Body() dto: RestockDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<Inventory> {
@@ -50,7 +50,7 @@ export class InventoryController {
   @Post('variants/:variantId/damage')
   @ApiOperation({ summary: 'Move available stock to damaged' })
   markDamaged(
-    @Param('variantId') variantId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
     @Body() dto: MarkDamagedDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<Inventory> {
@@ -60,7 +60,7 @@ export class InventoryController {
   @Post('variants/:variantId/return')
   @ApiOperation({ summary: 'Record a returned item' })
   recordReturn(
-    @Param('variantId') variantId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
     @Body() dto: RecordReturnDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<Inventory> {
@@ -76,7 +76,7 @@ export class InventoryController {
   @Post('variants/:variantId/adjust')
   @ApiOperation({ summary: 'Apply a manual stock correction (e.g. after a physical stock-take)' })
   manualAdjustment(
-    @Param('variantId') variantId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
     @Body() dto: ManualAdjustmentDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<Inventory> {

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
@@ -32,7 +32,7 @@ export class WishlistController {
   @ApiOperation({ summary: 'Remove a product from the wishlist' })
   async remove(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('productId') productId: string,
+    @Param('productId', ParseUUIDPipe) productId: string,
   ): Promise<void> {
     await this.wishlistService.remove(user.id, productId);
   }

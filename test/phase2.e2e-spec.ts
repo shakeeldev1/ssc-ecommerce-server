@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { baseUrl, getLastOtpCode, startTestServer, stopTestServer } from './utils/e2e-server';
 import { loginAsSeedAdmin, registerAndVerifyStudent } from './utils/auth-helpers';
+import { PNG_BYTES } from './utils/image-fixtures';
 
 interface EntityResponse<T> {
   data: T;
@@ -104,23 +105,41 @@ describe('Phase 2 — Students, Directory & Smart Cards (e2e)', () => {
         .expect(403);
     });
 
-    it('updates the profile with institution mapping', async () => {
+    it('updates personal details, but a student cannot choose their own institution', async () => {
       const response = await request(baseUrl)
         .patch('/students/me')
         .set('Authorization', `Bearer ${studentToken}`)
-        .send({ institutionId, dateOfBirth: '2006-03-20', gender: 'male' })
+        .send({ dateOfBirth: '2006-03-20', gender: 'male' })
         .expect(200);
 
-      const profile = (response.body as EntityResponse<{ institutionId: string; gender: string }>)
-        .data;
-      expect(profile.institutionId).toBe(institutionId);
-      expect(profile.gender).toBe('male');
-    });
+      expect((response.body as EntityResponse<{ gender: string }>).data.gender).toBe('male');
 
-    it('rejects an unknown institution id', async () => {
       await request(baseUrl)
         .patch('/students/me')
         .set('Authorization', `Bearer ${studentToken}`)
+        .send({ institutionId })
+        .expect(400);
+    });
+
+    it('lets an admin assign the institution, and rejects an unknown one', async () => {
+      const me = await request(baseUrl)
+        .get('/auth/me')
+        .set('Authorization', `Bearer ${studentToken}`)
+        .expect(200);
+      const studentUserId = (me.body as EntityResponse<{ id: string }>).data.id;
+
+      const response = await request(baseUrl)
+        .patch(`/students/admin/${studentUserId}/hierarchy`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ institutionId })
+        .expect(200);
+      expect((response.body as EntityResponse<{ institutionId: string }>).data.institutionId).toBe(
+        institutionId,
+      );
+
+      await request(baseUrl)
+        .patch(`/students/admin/${studentUserId}/hierarchy`)
+        .set('Authorization', `Bearer ${adminToken}`)
         .send({ institutionId: '00000000-0000-0000-0000-000000000000' })
         .expect(404);
     });
@@ -129,7 +148,7 @@ describe('Phase 2 — Students, Directory & Smart Cards (e2e)', () => {
       await request(baseUrl)
         .post('/students/me/photo')
         .set('Authorization', `Bearer ${studentToken}`)
-        .attach('photo', Buffer.from('fake-image-bytes'), {
+        .attach('photo', PNG_BYTES, {
           filename: 'photo.png',
           contentType: 'image/png',
         })
@@ -252,13 +271,18 @@ describe('Phase 2 — Students, Directory & Smart Cards (e2e)', () => {
       expect(profile.externalInstitutionName).toBe('Demo High School');
     });
 
-    it('rejects linking the same card number again to anyone', async () => {
+    it('rejects linking the same card number to a different account', async () => {
+      // Re-linking on the owning account is an idempotent re-sync, so use a second student.
+      const otherStudentToken = await registerAndVerifyStudent(
+        `phase2-other-${Date.now()}@example.com`,
+        'Password@123',
+      );
       await request(baseUrl).post('/card-activation/request-otp').send({ cardNumber }).expect(204);
       const code = getLastOtpCode(cardNumber);
 
       await request(baseUrl)
         .post('/students/me/card/link')
-        .set('Authorization', `Bearer ${studentToken}`)
+        .set('Authorization', `Bearer ${otherStudentToken}`)
         .send({ cardNumber, code })
         .expect(409);
     });

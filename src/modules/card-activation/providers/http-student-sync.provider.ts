@@ -99,12 +99,11 @@ export class HttpStudentSyncProvider implements StudentSyncProvider {
       `request-verification-code failed for card ${cardNumber}: HTTP ${response.status} ${message ?? ''}`,
     );
 
-    if (response.status === 404) {
-      throw new NotFoundException(message ?? 'Card not found');
-    }
-    if (response.status === 400) {
+    // "Unknown card" and "rejected card" share one response, so callers cannot probe which card
+    // numbers exist. The issuer's wording stays in the server log above.
+    if (response.status === 404 || response.status === 400) {
       throw new BadRequestException(
-        message ?? 'Unable to send a verification code for this card number',
+        'We could not send a verification code for this card number. Check the number and try again.',
       );
     }
     if (response.status === 429) {

@@ -11,6 +11,7 @@ import { CategoriesController } from '@/modules/catalog/categories.controller';
 import { CategoriesService } from '@/modules/catalog/categories.service';
 import { Brand } from '@/modules/catalog/entities/brand.entity';
 import { Category } from '@/modules/catalog/entities/category.entity';
+import { ProductApprovalHistory } from '@/modules/catalog/entities/product-approval-history.entity';
 import { ProductImage } from '@/modules/catalog/entities/product-image.entity';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { Product } from '@/modules/catalog/entities/product.entity';
@@ -19,7 +20,14 @@ import { ProductsService } from '@/modules/catalog/products.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Brand, Category, Product, ProductVariant, ProductImage]),
+    TypeOrmModule.forFeature([
+      Brand,
+      Category,
+      Product,
+      ProductVariant,
+      ProductImage,
+      ProductApprovalHistory,
+    ]),
     InventoryModule,
     MediaModule,
     ReviewsModule,

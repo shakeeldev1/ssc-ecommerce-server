@@ -1,7 +1,8 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { randomInt } from 'node:crypto';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { IsNull, MoreThan, Repository } from 'typeorm';
+import { IsNull, LessThan, MoreThan, Repository } from 'typeorm';
 import { Otp } from '@/modules/otp/entities/otp.entity';
 import { OtpPurpose } from '@/modules/otp/enums/otp-purpose.enum';
 import { OTP_PROVIDER, OtpProvider } from '@/modules/otp/providers/otp-provider.interface';
@@ -9,7 +10,10 @@ import { OTP_PROVIDER, OtpProvider } from '@/modules/otp/providers/otp-provider.
 const OTP_LENGTH = 6;
 const OTP_TTL_MINUTES = 5;
 const MAX_VERIFICATION_ATTEMPTS = 5;
+const RESEND_COOLDOWN_MS = 60_000;
 const BCRYPT_SALT_ROUNDS = 10;
+
+const INVALID_OTP_MESSAGE = 'OTP is invalid or has expired';
 
 @Injectable()
 export class OtpService {
@@ -21,6 +25,17 @@ export class OtpService {
   ) {}
 
   async requestOtp(identifier: string, purpose: OtpPurpose): Promise<void> {
+    const latest = await this.otpRepository.findOne({
+      where: { identifier, purpose },
+      order: { createdAt: 'DESC' },
+    });
+    if (latest && Date.now() - latest.createdAt.getTime() < RESEND_COOLDOWN_MS) {
+      throw new HttpException(
+        'Please wait a minute before requesting another code',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     await this.invalidatePending(identifier, purpose);
 
     const code = this.generateCode();
@@ -40,20 +55,34 @@ export class OtpService {
     });
 
     if (!otp) {
-      throw new BadRequestException('OTP is invalid or has expired');
+      throw new BadRequestException(INVALID_OTP_MESSAGE);
     }
-
     if (otp.attempts >= MAX_VERIFICATION_ATTEMPTS) {
       throw new BadRequestException('Too many attempts, please request a new OTP');
     }
 
-    const isMatch = await bcrypt.compare(code, otp.codeHash);
-    if (!isMatch) {
-      await this.otpRepository.update(otp.id, { attempts: otp.attempts + 1 });
-      throw new BadRequestException('OTP is invalid or has expired');
+    // Reserve this attempt before comparing, so parallel guesses cannot exceed the limit.
+    const reserved = await this.otpRepository.update(
+      { id: otp.id, consumedAt: IsNull(), attempts: LessThan(MAX_VERIFICATION_ATTEMPTS) },
+      { attempts: () => 'attempts + 1' },
+    );
+    if (!reserved.affected) {
+      throw new BadRequestException(INVALID_OTP_MESSAGE);
     }
 
-    await this.otpRepository.update(otp.id, { consumedAt: new Date() });
+    const isMatch = await bcrypt.compare(code, otp.codeHash);
+    if (!isMatch) {
+      throw new BadRequestException(INVALID_OTP_MESSAGE);
+    }
+
+    // Claim the code: of two simultaneous correct submissions, only one may succeed.
+    const claimed = await this.otpRepository.update(
+      { id: otp.id, consumedAt: IsNull() },
+      { consumedAt: new Date() },
+    );
+    if (!claimed.affected) {
+      throw new BadRequestException(INVALID_OTP_MESSAGE);
+    }
   }
 
   private async invalidatePending(identifier: string, purpose: OtpPurpose): Promise<void> {
@@ -63,11 +92,10 @@ export class OtpService {
     );
   }
 
+  /** Cryptographically secure: codes must not be predictable from earlier codes. */
   private generateCode(): string {
-    const max = 10 ** OTP_LENGTH;
-    const code = Math.floor(Math.random() * max)
+    return randomInt(0, 10 ** OTP_LENGTH)
       .toString()
       .padStart(OTP_LENGTH, '0');
-    return code;
   }
 }

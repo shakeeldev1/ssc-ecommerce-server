@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
 import { Configuration } from '@/config/configuration';
 import { Institution } from '@/modules/directory/entities/institution.entity';
 import { StudentProfile } from '@/modules/students/entities/student-profile.entity';
@@ -44,7 +44,10 @@ export class CommissionService {
    * Called once, right when an order is finalized — reversal on cancel/
    * return is Phase 7's job, not this one.
    */
-  async computeForOrder(input: ComputeCommissionInput): Promise<CommissionEntry[]> {
+  async computeForOrder(
+    input: ComputeCommissionInput,
+    manager?: EntityManager,
+  ): Promise<CommissionEntry[]> {
     const context = await this.resolveHierarchyContext(input.buyerUserId);
     const entries: CommissionEntry[] = [];
 
@@ -56,18 +59,30 @@ export class CommissionService {
 
       const rule = await this.findBestRule(scopeType, scopeId, input.channel);
       if (rule) {
-        entries.push(await this.recordEntry(rule, input));
+        entries.push(await this.recordEntry(rule, input, manager));
       }
     }
 
     if (input.campaignCode) {
       const rule = await this.findBestCampaignRule(input.campaignCode, input.channel);
       if (rule) {
-        entries.push(await this.recordEntry(rule, input));
+        entries.push(await this.recordEntry(rule, input, manager));
       }
     }
 
     return entries;
+  }
+
+  /** True when an enabled campaign rule uses this code, so checkout can reject mistyped codes. */
+  async isKnownCampaignCode(campaignCode: string): Promise<boolean> {
+    const count = await this.rulesRepository.count({
+      where: {
+        scopeType: CommissionScopeType.CAMPAIGN,
+        campaignCode,
+        status: Not(CommissionRuleStatus.DISABLED),
+      },
+    });
+    return count > 0;
   }
 
   private async resolveHierarchyContext(buyerUserId: string): Promise<HierarchyContext> {
@@ -166,6 +181,7 @@ export class CommissionService {
   private async recordEntry(
     rule: CommissionRule,
     input: ComputeCommissionInput,
+    manager?: EntityManager,
   ): Promise<CommissionEntry> {
     const amount = this.computeAmount(rule, input.totalAmount);
 
@@ -183,8 +199,9 @@ export class CommissionService {
       holdUntil = new Date(Date.now() + holdWindowDays * 24 * 60 * 60 * 1000);
     }
 
-    return this.entriesRepository.save(
-      this.entriesRepository.create({
+    const entries = manager ? manager.getRepository(CommissionEntry) : this.entriesRepository;
+    return entries.save(
+      entries.create({
         ruleId: rule.id,
         beneficiaryUserId: rule.beneficiaryUserId,
         orderChannel: input.channel,
@@ -217,8 +234,9 @@ export class CommissionService {
   }
 
   /** Reverses every not-yet-reversed entry for an order — called when it's cancelled or returned. */
-  async reverseForOrder(orderId: string): Promise<void> {
-    await this.entriesRepository.update(
+  async reverseForOrder(orderId: string, manager?: EntityManager): Promise<void> {
+    const entries = manager ? manager.getRepository(CommissionEntry) : this.entriesRepository;
+    await entries.update(
       { orderId, status: In([CommissionEntryStatus.HELD, CommissionEntryStatus.EARNED]) },
       { status: CommissionEntryStatus.REVERSED, holdUntil: null },
     );

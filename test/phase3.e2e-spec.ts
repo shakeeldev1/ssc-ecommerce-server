@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { baseUrl, startTestServer, stopTestServer } from './utils/e2e-server';
 import { loginAsSeedAdmin, registerAndVerifyStudent } from './utils/auth-helpers';
+import { PNG_BYTES } from './utils/image-fixtures';
 
 interface EntityResponse<T> {
   data: T;
@@ -163,7 +164,7 @@ describe('Phase 3 — Catalog & Inventory (e2e)', () => {
       await request(baseUrl)
         .post(`/catalog/products/${productId}/images`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .attach('image', Buffer.from('fake-image-bytes'), {
+        .attach('image', PNG_BYTES, {
           filename: 'shoe.png',
           contentType: 'image/png',
         })

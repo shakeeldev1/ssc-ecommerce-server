@@ -95,6 +95,13 @@ describe('Phase 5 — Wholesale/B2B & Pricing Engine (e2e)', () => {
       .expect(201);
     const productId = (productRes.body as EntityResponse<{ id: string }>).data.id;
 
+    // Vendor products start pending and are invisible to buyers until an admin approves them.
+    await request(baseUrl)
+      .patch(`/catalog/products/${productId}/approval`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'approved' })
+      .expect(200);
+
     const variantRes = await request(baseUrl)
       .post(`/catalog/products/${productId}/variants`)
       .set('Authorization', `Bearer ${vendorAToken}`)

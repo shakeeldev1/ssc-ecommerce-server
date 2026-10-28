@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
@@ -41,7 +41,7 @@ export class SettlementsController {
   @Get(':id')
   @Roles(UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Get one settlement statement' })
-  findOne(@Param('id') id: string): Promise<SettlementStatement> {
+  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<SettlementStatement> {
     return this.settlementsService.findOrFail(id);
   }
 
@@ -50,7 +50,7 @@ export class SettlementsController {
   @ApiOperation({ summary: 'Mark a settlement statement as paid out' })
   markPaid(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ): Promise<SettlementStatement> {
     return this.settlementsService.markPaid(id, user.id);
   }

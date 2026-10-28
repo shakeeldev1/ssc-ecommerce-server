@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
+import { isProductPurchasable } from '@/modules/catalog/utils/purchasability.util';
 import { PricingService } from '@/modules/pricing/pricing.service';
 import { WholesaleCartItem } from '@/modules/wholesale/entities/wholesale-cart-item.entity';
 import { WholesaleCartSummary } from '@/modules/wholesale/interfaces/wholesale-cart-summary.interface';
@@ -47,8 +48,16 @@ export class WholesaleCartService {
     productVariantId: string,
     quantity: number,
   ): Promise<WholesaleCartSummary> {
-    const variant = await this.variantsRepository.findOne({ where: { id: productVariantId } });
-    if (!variant || !variant.isActive || !variant.isWholesaleEligible) {
+    const variant = await this.variantsRepository.findOne({
+      where: { id: productVariantId },
+      relations: { product: { vendor: true } },
+    });
+    if (
+      !variant ||
+      !variant.isActive ||
+      !variant.isWholesaleEligible ||
+      !isProductPurchasable(variant.product)
+    ) {
       throw new NotFoundException('Wholesale-eligible variant not found');
     }
 

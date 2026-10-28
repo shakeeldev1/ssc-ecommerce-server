@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Patch, Post, Query, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
@@ -13,6 +13,7 @@ import { Order } from '@/modules/orders/entities/order.entity';
 import { VendorAnalytics } from '@/modules/orders/interfaces/vendor-analytics.interface';
 import { VendorOrderView } from '@/modules/orders/interfaces/vendor-order-view.interface';
 import { OrdersService } from '@/modules/orders/orders.service';
+import { normalizeIdempotencyKey } from '@/modules/orders/utils/normalize-idempotency-key.util';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 
 @ApiTags('orders')
@@ -22,9 +23,17 @@ export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
   @Post()
-  @ApiOperation({ summary: "Checkout the current user's cart into an order" })
-  checkout(@CurrentUser() user: AuthenticatedUser, @Body() dto: CheckoutDto): Promise<Order> {
-    return this.ordersService.checkout(user.id, dto);
+  @ApiOperation({
+    summary: "Checkout the current user's cart into an order",
+    description:
+      'Send an Idempotency-Key header to make retries safe: a repeated key returns the order it already created.',
+  })
+  checkout(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CheckoutDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ): Promise<Order> {
+    return this.ordersService.checkout(user.id, dto, normalizeIdempotencyKey(idempotencyKey));
   }
 
   @Get()
@@ -65,8 +74,8 @@ export class OrdersController {
   @ApiOperation({ summary: 'Vendor marks one of their order items packed/shipped' })
   updateItemFulfillment(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('orderId') orderId: string,
-    @Param('itemId') itemId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
     @Body() dto: UpdateItemFulfillmentDto,
   ): Promise<OrderItem> {
     return this.ordersService.updateItemFulfillment(user.id, orderId, itemId, dto.status);
@@ -74,13 +83,13 @@ export class OrdersController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get one of the current order (with items and status history)' })
-  getOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<Order> {
+  getOne(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<Order> {
     return this.ordersService.getForUser(user.id, id);
   }
 
   @Get(':id/invoice')
   @ApiOperation({ summary: 'Get the invoice for one of the current order' })
-  getInvoice(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<Order> {
+  getInvoice(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<Order> {
     return this.ordersService.getForUser(user.id, id);
   }
 
@@ -89,7 +98,7 @@ export class OrdersController {
   @ApiOperation({ summary: 'Move an order to a new status (order tracking)' })
   updateStatus(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateOrderStatusDto,
   ): Promise<Order> {
     return this.ordersService.updateStatus(id, dto.status, user.id, dto.note);

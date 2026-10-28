@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Public } from '@/modules/auth/decorators/public.decorator';
@@ -15,7 +15,7 @@ export class ProductReviewsController {
   @Public()
   @Get()
   @ApiOperation({ summary: 'List approved reviews for a product' })
-  list(@Param('productId') productId: string): Promise<ProductReview[]> {
+  list(@Param('productId', ParseUUIDPipe) productId: string): Promise<ProductReview[]> {
     return this.reviewsService.listApprovedForProduct(productId);
   }
 
@@ -24,7 +24,7 @@ export class ProductReviewsController {
   @ApiOperation({ summary: 'Review a product from a delivered order (goes to moderation)' })
   create(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('productId') productId: string,
+    @Param('productId', ParseUUIDPipe) productId: string,
     @Body() dto: CreateReviewDto,
   ): Promise<ProductReview> {
     return this.reviewsService.create(user.id, productId, dto);

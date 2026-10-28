@@ -37,6 +37,17 @@ export class Order {
   @Column({ type: 'uuid', name: 'user_id' })
   userId: string;
 
+  /**
+   * Client-supplied `Idempotency-Key` for checkout. Unique per buyer, so a retried request
+   * returns the order it already created instead of placing a second one.
+   */
+  @Index('IDX_orders_user_idempotency_key', ['userId', 'idempotencyKey'], {
+    unique: true,
+    where: '"idempotency_key" IS NOT NULL',
+  })
+  @Column({ type: 'varchar', length: 128, name: 'idempotency_key', nullable: true })
+  idempotencyKey: string | null;
+
   @Column({ type: 'enum', enum: OrderStatus, default: OrderStatus.PENDING })
   status: OrderStatus;
 

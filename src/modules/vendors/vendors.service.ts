@@ -6,12 +6,14 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { Repository } from 'typeorm';
+import { DataSource, EntityManager, Not, Repository } from 'typeorm';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { MediaService } from '@/modules/media/media.service';
 import { OtpPurpose } from '@/modules/otp/enums/otp-purpose.enum';
 import { OtpService } from '@/modules/otp/otp.service';
+import { User } from '@/modules/users/entities/user.entity';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
+import { UserStatus } from '@/modules/users/enums/user-status.enum';
 import { UsersService } from '@/modules/users/users.service';
 import { ApplyVendorDto } from '@/modules/vendors/dto/apply-vendor.dto';
 import { UpdateVendorProfileDto } from '@/modules/vendors/dto/update-vendor-profile.dto';
@@ -38,6 +40,7 @@ export class VendorsService {
     private readonly otpService: OtpService,
     private readonly auditLogService: AuditLogService,
     private readonly mediaService: MediaService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async apply(dto: ApplyVendorDto): Promise<VendorApplicationResponseDto> {
@@ -104,6 +107,17 @@ export class VendorsService {
   async updateOwnProfile(userId: string, dto: UpdateVendorProfileDto): Promise<Vendor> {
     const vendor = await this.getForUser(userId);
     await this.vendorsRepository.update(vendor.id, { ...dto });
+
+    // Bank and tax details decide where money goes, so every change leaves a before/after record.
+    const previous = vendor as unknown as Record<string, unknown>;
+    await this.auditLogService.record({
+      actorUserId: userId,
+      action: 'vendor.profile_updated',
+      entityName: 'Vendor',
+      entityId: vendor.id,
+      previousValue: Object.fromEntries(Object.keys(dto).map((field) => [field, previous[field] ?? null])),
+      newValue: { ...dto },
+    });
     return this.getForUser(userId);
   }
 
@@ -154,10 +168,13 @@ export class VendorsService {
       throw new BadRequestException(`Cannot move a vendor from ${vendor.status} to ${nextStatus}`);
     }
 
-    await this.vendorsRepository.update(id, {
-      status: nextStatus,
-      rejectionReason: nextStatus === VendorStatus.REJECTED ? (reason ?? null) : null,
-      approvedAt: nextStatus === VendorStatus.APPROVED ? new Date() : vendor.approvedAt,
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(Vendor).update(id, {
+        status: nextStatus,
+        rejectionReason: nextStatus === VendorStatus.REJECTED ? (reason ?? null) : null,
+        approvedAt: nextStatus === VendorStatus.APPROVED ? new Date() : vendor.approvedAt,
+      });
+      await this.syncAccountStatus(em, vendor.userId, nextStatus);
     });
 
     await this.auditLogService.record({
@@ -169,6 +186,63 @@ export class VendorsService {
     });
 
     return this.findOrFail(id);
+  }
+
+  /** A rejected applicant corrects their details and sends the application back for review. */
+  async resubmit(userId: string): Promise<Vendor> {
+    const vendor = await this.getForUser(userId);
+    if (vendor.status !== VendorStatus.REJECTED) {
+      throw new BadRequestException('Only a rejected application can be resubmitted');
+    }
+
+    await this.vendorsRepository.update(vendor.id, {
+      status: VendorStatus.PENDING,
+      rejectionReason: null,
+    });
+    await this.auditLogService.record({
+      actorUserId: userId,
+      action: 'vendor.resubmitted',
+      entityName: 'Vendor',
+      entityId: vendor.id,
+      previousValue: { status: vendor.status },
+    });
+
+    return this.findOrFail(vendor.id);
+  }
+
+  /**
+   * Keeps the login account in step with the vendor: suspended, deactivated and blocked vendors
+   * cannot sign in, and approval restores an account that was suspended for this reason.
+   */
+  private async syncAccountStatus(
+    em: EntityManager,
+    userId: string,
+    vendorStatus: VendorStatus,
+  ): Promise<void> {
+    const users = em.getRepository(User);
+    switch (vendorStatus) {
+      case VendorStatus.SUSPENDED:
+      case VendorStatus.DEACTIVATED:
+        await users.update(
+          { id: userId, status: UserStatus.ACTIVE },
+          { status: UserStatus.SUSPENDED },
+        );
+        break;
+      case VendorStatus.BLOCKED:
+        await users.update(
+          { id: userId, status: Not(UserStatus.BLOCKED) },
+          { status: UserStatus.BLOCKED },
+        );
+        break;
+      case VendorStatus.APPROVED:
+        await users.update(
+          { id: userId, status: UserStatus.SUSPENDED },
+          { status: UserStatus.ACTIVE },
+        );
+        break;
+      default:
+        break;
+    }
   }
 
   async addDocument(

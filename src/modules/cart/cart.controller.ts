@@ -1,14 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  Patch,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CartService } from '@/modules/cart/cart.service';
 import { AddCartItemDto } from '@/modules/cart/dto/add-cart-item.dto';
@@ -42,7 +32,7 @@ export class CartController {
   @ApiOperation({ summary: 'Set the exact quantity of a cart line' })
   updateItem(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('variantId') variantId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
     @Body() dto: UpdateCartItemDto,
   ): Promise<CartSummary> {
     return this.cartService.updateItem(user.id, variantId, dto.quantity);
@@ -52,7 +42,7 @@ export class CartController {
   @ApiOperation({ summary: 'Remove a variant from the cart' })
   removeItem(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('variantId') variantId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
   ): Promise<CartSummary> {
     return this.cartService.removeItem(user.id, variantId);
   }

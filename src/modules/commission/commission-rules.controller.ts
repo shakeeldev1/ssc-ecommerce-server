@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
@@ -34,7 +34,7 @@ export class CommissionRulesController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get one commission rule' })
-  findOne(@Param('id') id: string): Promise<CommissionRule> {
+  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<CommissionRule> {
     return this.rulesService.findOrFail(id);
   }
 
@@ -44,7 +44,7 @@ export class CommissionRulesController {
   })
   update(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateCommissionRuleDto,
   ): Promise<CommissionRule> {
     return this.rulesService.update(id, dto, user.id);

@@ -32,6 +32,15 @@ export class OrderItem {
   @Column({ type: 'uuid', name: 'product_variant_id' })
   productVariantId: string;
 
+  /**
+   * The vendor who owns this line, snapshotted at checkout. Null for platform-owned products.
+   * Vendor queries and fulfillment use this, so later catalogue changes cannot move a line to
+   * another vendor.
+   */
+  @Index()
+  @Column({ type: 'uuid', name: 'vendor_id', nullable: true })
+  vendorId: string | null;
+
   /** Snapshots below freeze the product as it was at purchase time, independent of later catalog edits. */
   @Column({ type: 'varchar', length: 255, name: 'product_name' })
   productName: string;

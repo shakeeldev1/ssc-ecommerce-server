@@ -16,6 +16,11 @@ import { ReturnRequestType } from '@/modules/returns/enums/return-request-type.e
  * transition) — an EXCHANGE instead targets one specific line (orderItemId)
  * and swaps it for replacementVariantId. No partial-quantity returns.
  */
+/** At most one open (requested) return or exchange per order; enforced by the database. */
+@Index('UQ_return_requests_open_per_order', ['orderChannel', 'orderId'], {
+  unique: true,
+  where: `"status" = 'requested'`,
+})
 @Entity('return_requests')
 export class ReturnRequest {
   @PrimaryGeneratedColumn('uuid')

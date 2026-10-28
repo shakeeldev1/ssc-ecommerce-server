@@ -5,6 +5,10 @@ export interface AppConfig {
   port: number;
   apiPrefix: string;
   corsOrigins: string[];
+  /** Behind a reverse proxy (e.g. Vercel), trust X-Forwarded-For so rate limits see the client IP. */
+  trustProxy: boolean;
+  /** Requests per IP per 15 minutes on login, registration, OTP and card-verification routes. */
+  sensitiveRateLimit: number;
 }
 
 export interface DatabaseConfig {
@@ -56,8 +60,23 @@ export interface TaxConfig {
   whtRate: number;
 }
 
+export interface CatalogConfig {
+  /** A vendor price change larger than this percentage sends the product back for reapproval. */
+  priceChangeReapprovalPercent: number;
+}
+
+export interface PaymentsConfig {
+  /**
+   * Allows the placeholder `online_stub` payment method, which marks orders PAID without
+   * verifying any money. Must stay false in production until a real gateway is integrated.
+   */
+  allowStub: boolean;
+}
+
 export interface Configuration {
   app: AppConfig;
+  payments: PaymentsConfig;
+  catalog: CatalogConfig;
   database: DatabaseConfig;
   jwt: JwtConfig;
   cloudinary: CloudinaryConfig;
@@ -77,12 +96,13 @@ export default (): Configuration => ({
     port: parseInt(process.env.PORT ?? '3000', 10),
     apiPrefix: process.env.API_PREFIX ?? 'api',
     corsOrigins: (
-      process.env.CORS_ORIGIN ??
-      'http://localhost:5173,https://ssc-e-commerce.vercel.app'
+      process.env.CORS_ORIGIN ?? 'http://localhost:5173,https://ssc-e-commerce.vercel.app'
     )
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
+    trustProxy: process.env.TRUST_PROXY === 'true',
+    sensitiveRateLimit: parseInt(process.env.SENSITIVE_RATE_LIMIT ?? '30', 10),
   },
   database: {
     host: process.env.DB_HOST ?? 'localhost',
@@ -114,6 +134,12 @@ export default (): Configuration => ({
   externalStudentSystem: {
     baseUrl: process.env.EXTERNAL_STUDENT_SYSTEM_BASE_URL ?? '',
     apiKey: process.env.EXTERNAL_STUDENT_SYSTEM_API_KEY ?? '',
+  },
+  payments: {
+    allowStub: process.env.ALLOW_PAYMENT_STUB === 'true',
+  },
+  catalog: {
+    priceChangeReapprovalPercent: parseFloat(process.env.PRODUCT_PRICE_REAPPROVAL_PERCENT ?? '20'),
   },
   commission: {
     holdWindowDays: parseInt(process.env.COMMISSION_HOLD_WINDOW_DAYS ?? '7', 10),

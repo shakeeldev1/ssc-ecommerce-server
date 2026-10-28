@@ -13,7 +13,7 @@ export const ALLOWED_VENDOR_STATUS_TRANSITIONS: Readonly<
   [VendorStatus.PENDING]: [VendorStatus.APPROVED, VendorStatus.REJECTED],
   [VendorStatus.APPROVED]: [VendorStatus.SUSPENDED, VendorStatus.BLOCKED, VendorStatus.DEACTIVATED],
   [VendorStatus.SUSPENDED]: [VendorStatus.APPROVED, VendorStatus.BLOCKED, VendorStatus.DEACTIVATED],
-  [VendorStatus.REJECTED]: [],
+  [VendorStatus.REJECTED]: [VendorStatus.PENDING],
   [VendorStatus.BLOCKED]: [],
   [VendorStatus.DEACTIVATED]: [VendorStatus.APPROVED],
 };

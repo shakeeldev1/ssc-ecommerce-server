@@ -9,7 +9,8 @@ export default defineConfig({
     root: './',
     include: ['test/**/*.e2e-spec.ts'],
     fileParallelism: false,
-    hookTimeout: 30_000,
+    // Each file cold-starts the compiled server and logs in several accounts; 30s was too tight here.
+    hookTimeout: 120_000,
     testTimeout: 15_000,
   },
 });

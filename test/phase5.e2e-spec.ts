@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { baseUrl, startTestServer, stopTestServer } from './utils/e2e-server';
+import { PNG_BYTES } from './utils/image-fixtures';
 import {
   applyAndVerifyVendor,
   loginAsSeedAdmin,
@@ -225,11 +226,12 @@ describe('Phase 5 — Vendor Management (e2e)', () => {
         .send({ status: 'suspended' })
         .expect(200);
 
+      // Suspension suspends the login account, so the existing token is refused at authentication.
       await request(baseUrl)
         .patch(`/catalog/products/${vendorAProductId}`)
         .set('Authorization', `Bearer ${vendorAToken}`)
         .send({ isActive: true })
-        .expect(403);
+        .expect(401);
     });
   });
 
@@ -244,7 +246,7 @@ describe('Phase 5 — Vendor Management (e2e)', () => {
         .post('/vendors/me/documents')
         .set('Authorization', `Bearer ${vendorToken}`)
         .field('type', 'business_registration')
-        .attach('document', Buffer.from('fake-doc-bytes'), {
+        .attach('document', PNG_BYTES, {
           filename: 'reg.png',
           contentType: 'image/png',
         })

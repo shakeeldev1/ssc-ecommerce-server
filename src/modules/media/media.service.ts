@@ -1,8 +1,14 @@
-import { Injectable, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary, UploadApiErrorResponse, UploadApiResponse } from 'cloudinary';
 import streamifier from 'streamifier';
 import { Configuration } from '@/config/configuration';
+import { detectImageType } from '@/common/utils/image-signature.util';
 
 export interface UploadedImage {
   url: string;
@@ -30,6 +36,9 @@ export class MediaService implements OnModuleInit {
   }
 
   uploadImage(fileBuffer: Buffer, folder: string): Promise<UploadedImage> {
+    if (!detectImageType(fileBuffer)) {
+      throw new BadRequestException('Only JPEG, PNG or WEBP images are accepted');
+    }
     this.assertConfigured();
 
     return new Promise((resolve, reject) => {

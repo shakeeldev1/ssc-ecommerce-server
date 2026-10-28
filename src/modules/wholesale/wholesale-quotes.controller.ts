@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
@@ -46,14 +46,14 @@ export class WholesaleQuotesController {
 
   @Get('quote-requests/:id')
   @ApiOperation({ summary: 'Get one quote request' })
-  getRequest(@Param('id') id: string): Promise<QuoteRequest> {
+  getRequest(@Param('id', ParseUUIDPipe) id: string): Promise<QuoteRequest> {
     return this.quotesService.findRequestOrFail(id);
   }
 
   @Get('quote-requests/:id/quotations')
   @Roles(...QUOTATION_ISSUERS)
   @ApiOperation({ summary: 'List quotations already issued against an RFQ' })
-  listQuotations(@Param('id') requestId: string): Promise<Quotation[]> {
+  listQuotations(@Param('id', ParseUUIDPipe) requestId: string): Promise<Quotation[]> {
     return this.quotesService.listQuotationsForRequest(requestId);
   }
 
@@ -62,7 +62,7 @@ export class WholesaleQuotesController {
   @ApiOperation({ summary: 'Respond to an open RFQ with a price/quantity/validity quotation' })
   createQuotation(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') requestId: string,
+    @Param('id', ParseUUIDPipe) requestId: string,
     @Body() dto: CreateQuotationDto,
   ): Promise<Quotation> {
     return this.quotesService.createQuotation(requestId, dto, user);
@@ -70,7 +70,7 @@ export class WholesaleQuotesController {
 
   @Get('quotations/:id')
   @ApiOperation({ summary: 'Get one quotation' })
-  getQuotation(@Param('id') id: string): Promise<Quotation> {
+  getQuotation(@Param('id', ParseUUIDPipe) id: string): Promise<Quotation> {
     return this.quotesService.findQuotationOrFail(id);
   }
 
@@ -79,7 +79,7 @@ export class WholesaleQuotesController {
   @ApiOperation({ summary: 'Accept a quotation, converting it into a wholesale order' })
   accept(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CheckoutWholesaleDto,
   ): Promise<WholesaleOrder> {
     return this.quotesService.accept(id, user.id, dto.shippingAddress, dto.paymentMethod);
@@ -88,7 +88,7 @@ export class WholesaleQuotesController {
   @Post('quotations/:id/reject')
   @Roles(UserRole.WHOLESALE_BUYER)
   @ApiOperation({ summary: 'Reject a quotation' })
-  reject(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<Quotation> {
+  reject(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<Quotation> {
     return this.quotesService.reject(id, user.id);
   }
 }

@@ -116,9 +116,10 @@ describe('Phase 6 — Multi-Tier Commission & Incentive Engine (e2e)', () => {
       'P@ssw0rd123',
     );
     await request(baseUrl).get('/students/me').set('Authorization', `Bearer ${buyerToken}`);
+    // Students cannot choose their own school; the admin assigns it, as the commission tiers depend on it.
     await request(baseUrl)
-      .patch('/students/me')
-      .set('Authorization', `Bearer ${buyerToken}`)
+      .patch(`/students/admin/${await getUserId(buyerToken)}/hierarchy`)
+      .set('Authorization', `Bearer ${adminToken}`)
       .send({ institutionId, districtId, regionId })
       .expect(200);
 
