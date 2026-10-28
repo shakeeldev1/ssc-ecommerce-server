@@ -73,8 +73,17 @@ export interface PaymentsConfig {
   allowStub: boolean;
 }
 
+export interface EmailConfig {
+  /** `console` only logs codes (development); `resend` delivers through the Resend HTTP API. */
+  provider: 'console' | 'resend';
+  apiKey: string;
+  /** Sender address, e.g. `SSC <no-reply@yourdomain.com>`. Must be on a verified domain. */
+  from: string;
+}
+
 export interface Configuration {
   app: AppConfig;
+  email: EmailConfig;
   payments: PaymentsConfig;
   catalog: CatalogConfig;
   database: DatabaseConfig;
@@ -134,6 +143,11 @@ export default (): Configuration => ({
   externalStudentSystem: {
     baseUrl: process.env.EXTERNAL_STUDENT_SYSTEM_BASE_URL ?? '',
     apiKey: process.env.EXTERNAL_STUDENT_SYSTEM_API_KEY ?? '',
+  },
+  email: {
+    provider: process.env.EMAIL_PROVIDER === 'resend' ? 'resend' : 'console',
+    apiKey: process.env.EMAIL_API_KEY ?? '',
+    from: process.env.EMAIL_FROM ?? '',
   },
   payments: {
     allowStub: process.env.ALLOW_PAYMENT_STUB === 'true',

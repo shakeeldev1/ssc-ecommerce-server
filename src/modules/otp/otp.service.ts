@@ -45,7 +45,13 @@ export class OtpService {
     const otp = this.otpRepository.create({ identifier, codeHash, purpose, expiresAt });
     await this.otpRepository.save(otp);
 
-    await this.otpProvider.send(identifier, code, purpose);
+    try {
+      await this.otpProvider.send(identifier, code, purpose);
+    } catch (error) {
+      // The user never received this code, so it must not stay valid.
+      await this.invalidatePending(identifier, purpose);
+      throw error;
+    }
   }
 
   async verifyOtp(identifier: string, code: string, purpose: OtpPurpose): Promise<void> {
