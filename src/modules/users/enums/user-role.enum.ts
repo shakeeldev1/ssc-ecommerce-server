@@ -1,5 +1,6 @@
 export enum UserRole {
   SUPER_ADMIN = 'super_admin',
+  STAFF = 'staff',
   HEAD_OFFICE = 'head_office',
   REGIONAL_MANAGEMENT = 'regional_management',
   DISTRICT_FRANCHISE = 'district_franchise',

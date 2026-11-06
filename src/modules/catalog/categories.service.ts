@@ -49,7 +49,9 @@ export class CategoriesService {
         throw new BadRequestException('A category cannot be its own parent');
       }
       if (await this.isBelow(dto.parentId, id)) {
-        throw new BadRequestException('A category cannot be moved under one of its own subcategories');
+        throw new BadRequestException(
+          'A category cannot be moved under one of its own subcategories',
+        );
       }
     }
     await this.categoriesRepository.update(id, dto);

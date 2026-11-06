@@ -32,7 +32,10 @@ export class CategoriesController {
   @Roles(UserRole.SUPER_ADMIN)
   @Patch(':id')
   @ApiOperation({ summary: 'Update a category' })
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCategoryDto): Promise<Category> {
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCategoryDto,
+  ): Promise<Category> {
     return this.categoriesService.update(id, dto);
   }
 }

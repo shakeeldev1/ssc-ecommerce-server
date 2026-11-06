@@ -1,3 +1,5 @@
+import { RequirePermission } from '@/modules/auth/decorators/require-permission.decorator';
+import { Permission } from '@/modules/team/enums/permission.enum';
 import {
   Body,
   Controller,
@@ -57,6 +59,7 @@ export class OrdersController {
 
   @Get('admin')
   @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.ORDERS)
   @ApiOperation({ summary: 'List all orders across every user' })
   listAll(@Query() query: ListOrdersQueryDto): Promise<PaginatedResult<Order>> {
     return this.ordersService.listAll(query);
@@ -102,6 +105,7 @@ export class OrdersController {
 
   @Get('admin/:id')
   @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.ORDERS)
   @ApiOperation({ summary: 'Admin: one order with items and status history, whoever placed it' })
   getOneForAdmin(@Param('id', ParseUUIDPipe) id: string): Promise<Order> {
     return this.ordersService.getForAdmin(id);
@@ -118,6 +122,7 @@ export class OrdersController {
 
   @Patch(':id/status')
   @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.ORDERS)
   @ApiOperation({ summary: 'Move an order to a new status (order tracking)' })
   updateStatus(
     @CurrentUser() user: AuthenticatedUser,

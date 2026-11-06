@@ -1,3 +1,5 @@
+import { RequirePermission } from '@/modules/auth/decorators/require-permission.decorator';
+import { Permission } from '@/modules/team/enums/permission.enum';
 import {
   BadRequestException,
   Body,
@@ -61,6 +63,7 @@ export class ProductsController {
 
   @Get('admin/all')
   @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.PRODUCTS)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Admin: list every product including inactive/draft listings' })
   listAll(@Query() query: ListProductsQueryDto): Promise<PaginatedResult<Product>> {
@@ -69,6 +72,7 @@ export class ProductsController {
 
   @Get('admin/:id')
   @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.PRODUCTS)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Admin: one product in any approval state, with its vendor' })
   findOneForAdmin(@Param('id', ParseUUIDPipe) id: string): Promise<Product> {
@@ -84,6 +88,7 @@ export class ProductsController {
 
   @ApiBearerAuth()
   @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
   @Post()
   @ApiOperation({
     summary: 'Create a product (admin: platform product; vendor: their own listing)',
@@ -94,6 +99,7 @@ export class ProductsController {
 
   @ApiBearerAuth()
   @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
   @Patch(':id')
   @ApiOperation({ summary: 'Update a product' })
   update(
@@ -106,6 +112,7 @@ export class ProductsController {
 
   @ApiBearerAuth()
   @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
   @Post(':id/variants')
   @ApiOperation({ summary: 'Add a variant (SKU) to a product' })
   createVariant(
@@ -118,6 +125,7 @@ export class ProductsController {
 
   @ApiBearerAuth()
   @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
   @Patch(':id/variants/:variantId')
   @ApiOperation({ summary: 'Update a variant' })
   updateVariant(
@@ -131,6 +139,7 @@ export class ProductsController {
 
   @ApiBearerAuth()
   @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
   @Post(':id/images')
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Add a gallery image to a product' })
@@ -156,6 +165,7 @@ export class ProductsController {
 
   @ApiBearerAuth()
   @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
   @Delete(':id/images/:imageId')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Remove a product image' })
@@ -169,6 +179,7 @@ export class ProductsController {
 
   @ApiBearerAuth()
   @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.PRODUCTS)
   @Patch(':id/approval')
   @ApiOperation({
     summary: 'Admin: approve, reject, or request changes on a pending product',
@@ -194,6 +205,7 @@ export class ProductsController {
 
   @ApiBearerAuth()
   @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
   @Get(':id/approval-history')
   @ApiOperation({ summary: 'Approval history of a product (owner or admin)' })
   approvalHistory(
@@ -205,6 +217,7 @@ export class ProductsController {
 
   @ApiBearerAuth()
   @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a product (admin: any; vendor: their own)' })

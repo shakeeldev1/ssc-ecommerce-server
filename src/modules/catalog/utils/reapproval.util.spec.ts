@@ -43,9 +43,9 @@ describe('materialProductChanges', () => {
   });
 
   it('flags a change to specifications', () => {
-    expect(
-      materialProductChanges(product(), { specifications: { Material: 'Linen' } }),
-    ).toEqual(['specifications']);
+    expect(materialProductChanges(product(), { specifications: { Material: 'Linen' } })).toEqual([
+      'specifications',
+    ]);
   });
 });
 
@@ -93,13 +93,19 @@ describe('product approval transitions', () => {
 
   it('refuses an admin approving an already approved product', () => {
     expect(() =>
-      assertProductApprovalTransition(ProductApprovalStatus.APPROVED, ProductApprovalStatus.APPROVED),
+      assertProductApprovalTransition(
+        ProductApprovalStatus.APPROVED,
+        ProductApprovalStatus.APPROVED,
+      ),
     ).toThrow('Cannot move a product from approved to approved');
   });
 
   it('refuses an approved product going straight to rejected', () => {
     expect(() =>
-      assertProductApprovalTransition(ProductApprovalStatus.APPROVED, ProductApprovalStatus.REJECTED),
+      assertProductApprovalTransition(
+        ProductApprovalStatus.APPROVED,
+        ProductApprovalStatus.REJECTED,
+      ),
     ).toThrow();
   });
 });

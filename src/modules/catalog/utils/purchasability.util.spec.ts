@@ -17,10 +17,7 @@ const platformProduct = (overrides: Partial<Product> = {}): Product =>
     ...overrides,
   }) as Product;
 
-const vendorProduct = (
-  status: VendorStatus | null,
-  overrides: Partial<Product> = {},
-): Product =>
+const vendorProduct = (status: VendorStatus | null, overrides: Partial<Product> = {}): Product =>
   platformProduct({
     vendorId: 'vendor-1',
     vendor: status === null ? null : ({ status } as Product['vendor']),
@@ -81,7 +78,12 @@ describe('findUnpurchasableVariantIds', () => {
     ];
 
     expect(
-      findUnpurchasableVariantIds(variants, ['ok', 'pending', 'inactive-variant', 'suspended-vendor']),
+      findUnpurchasableVariantIds(variants, [
+        'ok',
+        'pending',
+        'inactive-variant',
+        'suspended-vendor',
+      ]),
     ).toEqual(['pending', 'inactive-variant', 'suspended-vendor']);
   });
 

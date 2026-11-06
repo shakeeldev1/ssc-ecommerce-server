@@ -34,6 +34,7 @@ import { StatsModule } from '@/modules/stats/stats.module';
 import { StudentsModule } from '@/modules/students/students.module';
 import { UsersModule } from '@/modules/users/users.module';
 import { AdminDetailsModule } from '@/modules/admin-details/admin-details.module';
+import { TeamModule } from '@/modules/team/team.module';
 import { VendorsModule } from '@/modules/vendors/vendors.module';
 import { WholesaleModule } from '@/modules/wholesale/wholesale.module';
 import { WishlistModule } from '@/modules/wishlist/wishlist.module';
@@ -53,6 +54,7 @@ import { WishlistModule } from '@/modules/wishlist/wishlist.module';
     HealthModule,
     UsersModule,
     AdminDetailsModule,
+    TeamModule,
     AuditLogModule,
     AuthModule,
     OtpModule,

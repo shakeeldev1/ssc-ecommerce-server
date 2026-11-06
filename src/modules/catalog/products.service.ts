@@ -1,3 +1,4 @@
+import { isStoreManager } from '@/modules/auth/access/permissions';
 import {
   BadRequestException,
   ConflictException,
@@ -65,10 +66,9 @@ export class ProductsService {
   async create(dto: CreateProductDto, actor: AuthenticatedUser): Promise<Product> {
     const vendorId = await this.resolveOwnVendorId(actor);
     // Admin/platform products go live immediately; vendor products await approval.
-    const approvalStatus =
-      actor.role === UserRole.SUPER_ADMIN
-        ? ProductApprovalStatus.APPROVED
-        : ProductApprovalStatus.PENDING;
+    const approvalStatus = isStoreManager(actor)
+      ? ProductApprovalStatus.APPROVED
+      : ProductApprovalStatus.PENDING;
 
     const product = this.productsRepository.create({
       name: dto.name,
@@ -318,7 +318,7 @@ export class ProductsService {
       where: { productId: id },
       order: { createdAt: 'DESC' },
     });
-    const isAdmin = actor.role === UserRole.SUPER_ADMIN;
+    const isAdmin = isStoreManager(actor);
     return rows.map((row) => ({ ...row, actorUserId: isAdmin ? row.actorUserId : null }));
   }
 
@@ -374,7 +374,7 @@ export class ProductsService {
     actor: AuthenticatedUser,
     reason: string,
   ): Promise<void> {
-    if (actor.role === UserRole.SUPER_ADMIN || product.vendorId === null) {
+    if (isStoreManager(actor) || product.vendorId === null) {
       return;
     }
     if (product.approvalStatus !== ProductApprovalStatus.APPROVED) {
@@ -573,7 +573,7 @@ export class ProductsService {
   }
 
   private async assertCanManage(product: Product, actor: AuthenticatedUser): Promise<void> {
-    if (actor.role === UserRole.SUPER_ADMIN) {
+    if (isStoreManager(actor)) {
       return;
     }
     if (product.vendorId === null) {

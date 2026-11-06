@@ -8,6 +8,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
+import { Permission } from '@/modules/team/enums/permission.enum';
 import { UserStatus } from '@/modules/users/enums/user-status.enum';
 
 @Entity('users')
@@ -31,6 +32,10 @@ export class User {
 
   @Column({ type: 'enum', enum: UserRole })
   role: UserRole;
+
+  /** Granted only to staff accounts. Empty for every other role. */
+  @Column({ type: 'jsonb', default: () => "'[]'" })
+  permissions: Permission[];
 
   @Column({ type: 'enum', enum: UserStatus, default: UserStatus.PENDING_VERIFICATION })
   status: UserStatus;

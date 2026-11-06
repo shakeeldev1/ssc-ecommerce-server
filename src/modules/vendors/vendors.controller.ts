@@ -1,4 +1,18 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors, ParseUUIDPipe } from '@nestjs/common';
+import { RequirePermission } from '@/modules/auth/decorators/require-permission.decorator';
+import { Permission } from '@/modules/team/enums/permission.enum';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+  ParseUUIDPipe,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -114,6 +128,7 @@ export class VendorsController {
 
   @Get()
   @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.VENDORS)
   @ApiBearerAuth()
   @ApiQuery({ name: 'status', enum: VendorStatus, required: false })
   @ApiOperation({ summary: 'List vendor applications, optionally filtered by status' })
@@ -133,6 +148,7 @@ export class VendorsController {
 
   @Get(':id')
   @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.VENDORS)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get one vendor application (with documents)' })
   findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Vendor> {
@@ -141,6 +157,7 @@ export class VendorsController {
 
   @Patch(':id/status')
   @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.VENDORS)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Approve, reject, suspend, block or deactivate a vendor' })
   updateStatus(
