@@ -19,6 +19,13 @@ const BCRYPT_SALT_ROUNDS = 10;
 
 const INVALID_OTP_MESSAGE = 'OTP is invalid or has expired';
 
+/**
+ * Codes, cooldowns and the attempt cap are keyed on the identifier, so it must be normalized.
+ * Otherwise "Victim@x.com" and "victim@x.com" get separate budgets (and separate resend cooldowns),
+ * while accounts are looked up case-insensitively.
+ */
+const normalizeIdentifier = (identifier: string): string => identifier.trim().toLowerCase();
+
 @Injectable()
 export class OtpService {
   constructor(
@@ -28,7 +35,8 @@ export class OtpService {
     private readonly otpProvider: OtpProvider,
   ) {}
 
-  async requestOtp(identifier: string, purpose: OtpPurpose): Promise<void> {
+  async requestOtp(rawIdentifier: string, purpose: OtpPurpose): Promise<void> {
+    const identifier = normalizeIdentifier(rawIdentifier);
     const latest = await this.otpRepository.findOne({
       where: { identifier, purpose },
       order: { createdAt: 'DESC' },
@@ -58,7 +66,8 @@ export class OtpService {
     }
   }
 
-  async verifyOtp(identifier: string, code: string, purpose: OtpPurpose): Promise<void> {
+  async verifyOtp(rawIdentifier: string, code: string, purpose: OtpPurpose): Promise<void> {
+    const identifier = normalizeIdentifier(rawIdentifier);
     await this.assertWithinWindowLimit(identifier, purpose);
 
     const otp = await this.otpRepository.findOne({

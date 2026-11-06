@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, DataSource, FindOptionsWhere, In, IsNull, Repository } from 'typeorm';
+import { Between, DataSource, FindOptionsWhere, In, IsNull, Not, Repository } from 'typeorm';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { CommissionService } from '@/modules/commission/commission.service';
 import { CommissionEntry } from '@/modules/commission/entities/commission-entry.entity';
@@ -89,10 +89,14 @@ export class SettlementsService {
     if (statement.status === SettlementStatus.PAID) {
       throw new BadRequestException('This statement has already been marked paid');
     }
-    await this.statementsRepository.update(id, {
-      status: SettlementStatus.PAID,
-      paidAt: new Date(),
-    });
+    // Conditional on not yet being paid, so two concurrent mark-paid calls cannot both apply and audit.
+    const result = await this.statementsRepository.update(
+      { id, status: Not(SettlementStatus.PAID) },
+      { status: SettlementStatus.PAID, paidAt: new Date() },
+    );
+    if (!result.affected) {
+      throw new BadRequestException('This statement has already been marked paid');
+    }
 
     await this.auditLogService.record({
       actorUserId,

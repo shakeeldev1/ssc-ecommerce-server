@@ -57,9 +57,8 @@ export class CartService {
     });
 
     if (existing) {
-      await this.cartItemsRepository.update(existing.id, {
-        quantity: existing.quantity + quantity,
-      });
+      // Relative increment: a read-then-write here would lose one of two concurrent adds of the same variant.
+      await this.cartItemsRepository.increment({ id: existing.id }, 'quantity', quantity);
     } else {
       await this.cartItemsRepository.save(
         this.cartItemsRepository.create({ userId, productVariantId, quantity }),

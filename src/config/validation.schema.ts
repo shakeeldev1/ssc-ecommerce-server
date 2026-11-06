@@ -31,7 +31,8 @@ export const validationSchema = Joi.object({
   // In production the secrets must be long and must not be the .env.example placeholder.
   JWT_ACCESS_SECRET: jwtSecret,
   JWT_ACCESS_EXPIRES_IN: Joi.string().default('15m'),
-  JWT_REFRESH_SECRET: jwtSecret,
+  // Must differ from the access secret, or a long-lived refresh token would also be accepted as an access token.
+  JWT_REFRESH_SECRET: jwtSecret.invalid(Joi.ref('JWT_ACCESS_SECRET')),
   JWT_REFRESH_EXPIRES_IN: Joi.string().default('7d'),
 
   // The placeholder payment method marks orders PAID without taking money; never allow it in production.

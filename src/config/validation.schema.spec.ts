@@ -9,7 +9,7 @@ const baseEnv = (overrides: Record<string, string> = {}): Record<string, string>
   DB_PASSWORD: 'pass',
   DB_NAME: 'ssc',
   JWT_ACCESS_SECRET: STRONG_SECRET,
-  JWT_REFRESH_SECRET: STRONG_SECRET,
+  JWT_REFRESH_SECRET: `${STRONG_SECRET}-refresh`,
   ...overrides,
 });
 
@@ -21,6 +21,11 @@ const errorsFor = (env: Record<string, string>): string[] => {
 describe('config validation (production hardening)', () => {
   it('accepts a long, non-placeholder JWT secret in production', () => {
     expect(errorsFor(baseEnv({ NODE_ENV: 'production' }))).toEqual([]);
+  });
+
+  it('rejects a refresh secret equal to the access secret', () => {
+    const errors = errorsFor(baseEnv({ JWT_REFRESH_SECRET: STRONG_SECRET }));
+    expect(errors).toContain('JWT_REFRESH_SECRET');
   });
 
   it('rejects a short JWT secret in production', () => {

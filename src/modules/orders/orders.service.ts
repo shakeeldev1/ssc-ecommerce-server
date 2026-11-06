@@ -53,6 +53,9 @@ const ORDER_RELATIONS = { items: true, statusHistory: true };
 
 const roundMoney = (value: number): number => Math.round(value * 100) / 100;
 
+/** Orders in these states are not counted as revenue on vendor dashboards. */
+const NON_REVENUE_STATUSES: readonly OrderStatus[] = [OrderStatus.CANCELLED, OrderStatus.RETURNED];
+
 /** Vendors can only fulfil lines of an order that has been paid for and is not closed. */
 const FULFILLABLE_ORDER_STATUSES: readonly OrderStatus[] = [
   OrderStatus.CONFIRMED,
@@ -234,10 +237,13 @@ export class OrdersService {
     }
 
     const shippingAmount = 0;
-    const taxableAmount = Math.max(0, cart.subtotal - cardDiscountAmount - discountAmount);
+    // Rounded to money scale: float sums of line prices would otherwise leak into the in-memory total used for notifications.
+    const taxableAmount = roundMoney(
+      Math.max(0, cart.subtotal - cardDiscountAmount - discountAmount),
+    );
     const taxBreakdown = this.taxService.computeTax(taxableAmount);
     const taxAmount = taxBreakdown.totalTax;
-    const totalAmount = Math.max(0, taxableAmount + shippingAmount + taxAmount);
+    const totalAmount = roundMoney(Math.max(0, taxableAmount + shippingAmount + taxAmount));
 
     // Any shortfall throws here and the whole transaction rolls back, so no partial stock is kept.
     for (const item of cart.items) {
@@ -573,10 +579,17 @@ export class OrdersService {
         .addSelect('COUNT(DISTINCT o.id)::int', 'orders')
         .addSelect('COALESCE(SUM(oi.line_total), 0)::float', 'revenue')
         .andWhere('o.created_at >= :since', { since })
+        .andWhere('o.status NOT IN (:...nonRevenueStatuses)', {
+          nonRevenueStatuses: NON_REVENUE_STATUSES,
+        })
         .groupBy('month')
         .orderBy('month', 'ASC')
         .getRawMany<{ month: string; orders: number; revenue: number }>(),
       vendorItems()
+        .innerJoin('orders', 'o', 'o.id = oi.order_id')
+        .andWhere('o.status NOT IN (:...nonRevenueStatuses)', {
+          nonRevenueStatuses: NON_REVENUE_STATUSES,
+        })
         .select('oi.product_name', 'name')
         .addSelect('SUM(oi.quantity)::int', 'quantity')
         .addSelect('COALESCE(SUM(oi.line_total), 0)::float', 'revenue')
@@ -592,7 +605,7 @@ export class OrdersService {
     for (const row of statusRows) {
       orderStatusBreakdown[row.status] = row.orders;
       orders += row.orders;
-      if (row.status !== OrderStatus.CANCELLED && row.status !== OrderStatus.RETURNED) {
+      if (!NON_REVENUE_STATUSES.includes(row.status)) {
         revenue += row.revenue;
       }
     }

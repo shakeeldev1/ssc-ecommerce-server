@@ -34,6 +34,8 @@ import { WholesaleCartService } from '@/modules/wholesale/wholesale-cart.service
 
 const ORDER_RELATIONS = { items: true, statusHistory: true };
 
+const roundMoney = (value: number): number => Math.round(value * 100) / 100;
+
 @Injectable()
 export class WholesaleOrdersService {
   constructor(
@@ -118,10 +120,10 @@ export class WholesaleOrdersService {
       );
       this.assertCartMeetsMoq(variants, cart.lines);
 
-      const subtotal = cart.subtotal;
+      const subtotal = roundMoney(cart.subtotal);
       const taxBreakdown = this.taxService.computeTax(subtotal);
       const taxAmount = taxBreakdown.totalTax;
-      const totalAmount = subtotal + taxAmount;
+      const totalAmount = roundMoney(subtotal + taxAmount);
 
       for (const line of cart.lines) {
         const reservation = await this.inventoryService.reserve(
@@ -245,7 +247,7 @@ export class WholesaleOrdersService {
 
     const isOnlinePaid = paymentMethod === PaymentMethod.ONLINE_STUB;
     const orderNumber = generateOrderNumber();
-    const lineTotal = pricePerUnit * quantity;
+    const lineTotal = roundMoney(pricePerUnit * quantity);
     const taxBreakdown = this.taxService.computeTax(lineTotal);
     const taxAmount = taxBreakdown.totalTax;
     const orders = em.getRepository(WholesaleOrder);
@@ -270,7 +272,7 @@ export class WholesaleOrdersService {
         subtotal: lineTotal,
         taxAmount,
         taxBreakdown,
-        totalAmount: lineTotal + taxAmount,
+        totalAmount: roundMoney(lineTotal + taxAmount),
       }),
     );
 

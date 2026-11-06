@@ -78,7 +78,8 @@ export class WholesaleCartService {
     this.assertMeetsMoq(variant, newQuantity);
 
     if (existing) {
-      await this.cartItemsRepository.update(existing.id, { quantity: newQuantity });
+      // Relative increment, so a concurrent add to the same line is not overwritten by this one.
+      await this.cartItemsRepository.increment({ id: existing.id }, 'quantity', quantity);
     } else {
       await this.cartItemsRepository.save(
         this.cartItemsRepository.create({ buyerUserId, productVariantId, quantity: newQuantity }),
