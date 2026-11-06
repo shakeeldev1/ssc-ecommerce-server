@@ -8,6 +8,13 @@ import { Coupon } from '@/modules/coupons/entities/coupon.entity';
 import { CouponType } from '@/modules/coupons/enums/coupon-type.enum';
 import { CouponEvaluation } from '@/modules/coupons/interfaces/coupon-evaluation.interface';
 
+/** undefined = leave the column alone, null = clear it, string = set it. */
+const toDateOrClear = (value: string | null | undefined): Date | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  return new Date(value);
+};
+
 @Injectable()
 export class CouponsService {
   constructor(
@@ -59,8 +66,9 @@ export class CouponsService {
       studentOnly: dto.studentOnly,
       usageLimit: dto.usageLimit,
       perUserLimit: dto.perUserLimit,
-      startsAt: dto.startsAt ? new Date(dto.startsAt) : undefined,
-      expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
+      // An explicit null clears the date (no start / no expiry); omitting the field leaves it alone.
+      startsAt: toDateOrClear(dto.startsAt),
+      expiresAt: toDateOrClear(dto.expiresAt),
       isActive: dto.isActive,
     });
     return this.findOrFail(id);
