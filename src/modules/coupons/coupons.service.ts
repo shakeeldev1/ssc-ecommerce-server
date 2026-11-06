@@ -135,7 +135,19 @@ export class CouponsService {
     const redemptions = manager ? manager.getRepository(CouponRedemption) : this.redemptionsRepository;
     const coupons = manager ? manager.getRepository(Coupon) : this.couponsRepository;
     await redemptions.save(redemptions.create({ couponId, userId, orderId }));
-    await coupons.increment({ id: couponId }, 'usageCount', 1);
+
+    // Conditional on the limit still having room: evaluate() read the count earlier, and two
+    // checkouts for different buyers could both have passed it. A failure here rolls the order back.
+    const result = await coupons
+      .createQueryBuilder()
+      .update(Coupon)
+      .set({ usageCount: () => 'usage_count + 1' })
+      .where('id = :couponId', { couponId })
+      .andWhere('(usage_limit IS NULL OR usage_count < usage_limit)')
+      .execute();
+    if (!result.affected) {
+      throw new BadRequestException('This coupon has reached its usage limit');
+    }
   }
 
   private assertSaneValue(type: CouponType, value: number): void {

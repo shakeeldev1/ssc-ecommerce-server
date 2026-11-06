@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { parseDurationToMs } from '@/common/utils/duration.util';
 import { Configuration } from '@/config/configuration';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
@@ -143,7 +143,14 @@ export class AuthService {
     const user = await this.usersService.findById(payload.sub);
     this.assertAccountUsable(user.status);
 
-    await this.refreshTokenRepository.update(storedToken.id, { revokedAt: new Date() });
+    // Claim the token atomically: of two concurrent refreshes using the same token, only one may succeed.
+    const claimed = await this.refreshTokenRepository.update(
+      { id: storedToken.id, revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
+    if (!claimed.affected) {
+      throw new UnauthorizedException('Refresh token is invalid or has expired');
+    }
     return this.issueTokens(user);
   }
 

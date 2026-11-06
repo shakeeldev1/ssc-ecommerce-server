@@ -1,11 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsNotEmpty, IsString, Length } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsString, Length, MaxLength } from 'class-validator';
 import { OtpPurpose } from '@/modules/otp/enums/otp-purpose.enum';
 
 export class VerifyOtpDto {
   @ApiProperty({ example: 'student@example.com' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(255)
   identifier: string;
 
   @ApiProperty({ example: '123456' })

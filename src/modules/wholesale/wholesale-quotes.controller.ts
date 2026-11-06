@@ -45,16 +45,25 @@ export class WholesaleQuotesController {
   }
 
   @Get('quote-requests/:id')
-  @ApiOperation({ summary: 'Get one quote request' })
-  getRequest(@Param('id', ParseUUIDPipe) id: string): Promise<QuoteRequest> {
-    return this.quotesService.findRequestOrFail(id);
+  @ApiOperation({ summary: 'Get one quote request (its buyer, an admin, or the owning vendor)' })
+  getRequest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<QuoteRequest> {
+    return this.quotesService.findRequestForActor(id, user);
   }
 
   @Get('quote-requests/:id/quotations')
-  @Roles(...QUOTATION_ISSUERS)
-  @ApiOperation({ summary: 'List quotations already issued against an RFQ' })
-  listQuotations(@Param('id', ParseUUIDPipe) requestId: string): Promise<Quotation[]> {
-    return this.quotesService.listQuotationsForRequest(requestId);
+  @Roles(...QUOTATION_ISSUERS, UserRole.WHOLESALE_BUYER)
+  @ApiOperation({
+    summary:
+      'List quotations issued against an RFQ (its buyer, the owning vendor, or an admin)',
+  })
+  listQuotations(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) requestId: string,
+  ): Promise<Quotation[]> {
+    return this.quotesService.listQuotationsForRequest(requestId, user);
   }
 
   @Post('quote-requests/:id/quotations')
@@ -69,9 +78,12 @@ export class WholesaleQuotesController {
   }
 
   @Get('quotations/:id')
-  @ApiOperation({ summary: 'Get one quotation' })
-  getQuotation(@Param('id', ParseUUIDPipe) id: string): Promise<Quotation> {
-    return this.quotesService.findQuotationOrFail(id);
+  @ApiOperation({ summary: 'Get one quotation (its buyer, the issuing vendor, or an admin)' })
+  getQuotation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<Quotation> {
+    return this.quotesService.findQuotationForActor(id, user);
   }
 
   @Post('quotations/:id/accept')

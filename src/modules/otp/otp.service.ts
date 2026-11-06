@@ -10,6 +10,10 @@ import { OTP_PROVIDER, OtpProvider } from '@/modules/otp/providers/otp-provider.
 const OTP_LENGTH = 6;
 const OTP_TTL_MINUTES = 5;
 const MAX_VERIFICATION_ATTEMPTS = 5;
+// Per-code limit alone is not enough: a fresh code can be requested after each cooldown.
+// This caps guesses across all codes for one identifier and purpose within the window.
+const MAX_VERIFICATION_ATTEMPTS_PER_WINDOW = 20;
+const ATTEMPT_WINDOW_MS = 60 * 60_000;
 const RESEND_COOLDOWN_MS = 60_000;
 const BCRYPT_SALT_ROUNDS = 10;
 
@@ -55,6 +59,8 @@ export class OtpService {
   }
 
   async verifyOtp(identifier: string, code: string, purpose: OtpPurpose): Promise<void> {
+    await this.assertWithinWindowLimit(identifier, purpose);
+
     const otp = await this.otpRepository.findOne({
       where: { identifier, purpose, consumedAt: IsNull(), expiresAt: MoreThan(new Date()) },
       order: { createdAt: 'DESC' },
@@ -88,6 +94,24 @@ export class OtpService {
     );
     if (!claimed.affected) {
       throw new BadRequestException(INVALID_OTP_MESSAGE);
+    }
+  }
+
+  private async assertWithinWindowLimit(identifier: string, purpose: OtpPurpose): Promise<void> {
+    const recent = await this.otpRepository.find({
+      where: {
+        identifier,
+        purpose,
+        createdAt: MoreThan(new Date(Date.now() - ATTEMPT_WINDOW_MS)),
+      },
+      select: { attempts: true },
+    });
+    const used = recent.reduce((sum, otp) => sum + otp.attempts, 0);
+    if (used >= MAX_VERIFICATION_ATTEMPTS_PER_WINDOW) {
+      throw new HttpException(
+        'Too many attempts. Please try again later',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
   }
 

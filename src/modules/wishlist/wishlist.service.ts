@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Product } from '@/modules/catalog/entities/product.entity';
+import { isProductPurchasable } from '@/modules/catalog/utils/purchasability.util';
 import { WishlistItem } from '@/modules/wishlist/entities/wishlist-item.entity';
 
 @Injectable()
@@ -24,8 +25,13 @@ export class WishlistService {
   }
 
   async add(userId: string, productId: string): Promise<WishlistItem> {
-    const product = await this.productsRepository.findOne({ where: { id: productId } });
-    if (!product) {
+    // Only storefront-visible products can be saved; a pending, rejected or unapproved-vendor product
+    // is reported as not found (the same answer the public product page gives).
+    const product = await this.productsRepository.findOne({
+      where: { id: productId },
+      relations: { vendor: true },
+    });
+    if (!product || !isProductPurchasable(product)) {
       throw new NotFoundException('Product not found');
     }
 

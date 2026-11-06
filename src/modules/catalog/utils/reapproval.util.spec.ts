@@ -35,7 +35,8 @@ describe('materialProductChanges', () => {
   it('treats an unchanged value sent back as no change, including null and object fields', () => {
     expect(
       materialProductChanges(product({ brandId: null }), {
-        brandId: null,
+        // The DTO types brandId as string | undefined, but clients may send null to clear it.
+        brandId: null as unknown as string,
         specifications: { Material: 'Cotton' },
       }),
     ).toEqual([]);

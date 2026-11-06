@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { isProductPurchasable } from '@/modules/catalog/utils/purchasability.util';
 import { PricingService } from '@/modules/pricing/pricing.service';
@@ -19,8 +19,18 @@ export class WholesaleCartService {
     private readonly pricingService: PricingService,
   ) {}
 
-  async getSummary(buyerUserId: string): Promise<WholesaleCartSummary> {
-    const items = await this.cartItemsRepository.find({
+  /** Locks this buyer's cart rows for the rest of the surrounding transaction (used by checkout). */
+  async lockCart(buyerUserId: string, manager: EntityManager): Promise<void> {
+    await manager.getRepository(WholesaleCartItem).find({
+      where: { buyerUserId },
+      select: { id: true },
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
+  async getSummary(buyerUserId: string, manager?: EntityManager): Promise<WholesaleCartSummary> {
+    const cartItems = manager ? manager.getRepository(WholesaleCartItem) : this.cartItemsRepository;
+    const items = await cartItems.find({
       where: { buyerUserId },
       relations: CART_ITEM_RELATIONS,
       order: { createdAt: 'ASC' },
@@ -99,8 +109,9 @@ export class WholesaleCartService {
     return this.getSummary(buyerUserId);
   }
 
-  async clear(buyerUserId: string): Promise<void> {
-    await this.cartItemsRepository.delete({ buyerUserId });
+  async clear(buyerUserId: string, manager?: EntityManager): Promise<void> {
+    const cartItems = manager ? manager.getRepository(WholesaleCartItem) : this.cartItemsRepository;
+    await cartItems.delete({ buyerUserId });
   }
 
   private assertMeetsMoq(variant: ProductVariant, quantity: number): void {

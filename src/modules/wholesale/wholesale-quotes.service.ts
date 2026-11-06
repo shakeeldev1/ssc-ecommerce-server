@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { Product } from '@/modules/catalog/entities/product.entity';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
@@ -37,6 +37,7 @@ export class WholesaleQuotesService {
     private readonly pricingService: PricingService,
     private readonly vendorsService: VendorsService,
     private readonly ordersService: WholesaleOrdersService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async createRequest(buyerUserId: string, dto: CreateQuoteRequestDto): Promise<QuoteRequest> {
@@ -96,12 +97,38 @@ export class WholesaleQuotesService {
       .getMany();
   }
 
-  /** Quotations already issued against a request (newest first). */
-  async listQuotationsForRequest(requestId: string): Promise<Quotation[]> {
+  /**
+   * An RFQ is visible to its buyer, to an admin, and to the vendor that owns its variant. Anyone else
+   * (other buyers, other vendors) is refused, so negotiated prices and buyer details stay private.
+   */
+  private async assertCanViewRequest(
+    request: QuoteRequest,
+    actor: AuthenticatedUser,
+  ): Promise<void> {
+    if (actor.role === UserRole.SUPER_ADMIN || request.buyerUserId === actor.id) {
+      return;
+    }
+    await this.pricingService.assertCanManageVariant(request.productVariantId, actor);
+  }
+
+  /** Quotations already issued against a request (newest first). Only for the request's owner or admin/vendor. */
+  async listQuotationsForRequest(
+    requestId: string,
+    actor: AuthenticatedUser,
+  ): Promise<Quotation[]> {
+    const request = await this.findRequestOrFail(requestId);
+    await this.assertCanViewRequest(request, actor);
     return this.quotationsRepository.find({
       where: { quoteRequestId: requestId },
       order: { createdAt: 'DESC' },
     });
+  }
+
+  /** One RFQ, visible only to its buyer, an admin, or the vendor that owns its variant. */
+  async findRequestForActor(id: string, actor: AuthenticatedUser): Promise<QuoteRequest> {
+    const request = await this.findRequestOrFail(id);
+    await this.assertCanViewRequest(request, actor);
+    return request;
   }
 
   async findRequestOrFail(id: string): Promise<QuoteRequest> {
@@ -146,6 +173,17 @@ export class WholesaleQuotesService {
     return quotation;
   }
 
+  /** One quotation, visible to the issuing vendor and to whoever may see its RFQ (buyer, owning vendor, admin). */
+  async findQuotationForActor(id: string, actor: AuthenticatedUser): Promise<Quotation> {
+    const quotation = await this.findQuotationOrFail(id);
+    if (quotation.issuedByUserId === actor.id) {
+      return quotation;
+    }
+    const request = await this.findRequestOrFail(quotation.quoteRequestId);
+    await this.assertCanViewRequest(request, actor);
+    return quotation;
+  }
+
   async accept(
     quotationId: string,
     buyerUserId: string,
@@ -156,26 +194,50 @@ export class WholesaleQuotesService {
     await this.assertQuotationIsActionable(quotation);
 
     const request = await this.findRequestOrFail(quotation.quoteRequestId);
-    const order = await this.ordersService.createFromQuotation(
-      buyerUserId,
-      request.productVariantId,
-      quotation.quantity,
-      quotation.pricePerUnit,
-      shippingAddress,
-      paymentMethod,
-    );
+    // The claim (PENDING -> ACCEPTED) and the order commit in one transaction, and the claim is
+    // conditional, so two concurrent accepts cannot both create an order from the same quotation.
+    const orderId = await this.dataSource.transaction(async (em) => {
+      const claimed = await em
+        .getRepository(Quotation)
+        .update(
+          { id: quotationId, status: QuotationStatus.PENDING },
+          { status: QuotationStatus.ACCEPTED },
+        );
+      if (!claimed.affected) {
+        throw new BadRequestException('This quotation is no longer pending');
+      }
 
-    await this.quotationsRepository.update(quotationId, { status: QuotationStatus.ACCEPTED });
-    await this.requestsRepository.update(request.id, { status: QuoteRequestStatus.CLOSED });
+      const order = await this.ordersService.createFromQuotation(
+        em,
+        buyerUserId,
+        request.productVariantId,
+        quotation.quantity,
+        quotation.pricePerUnit,
+        shippingAddress,
+        paymentMethod,
+      );
 
-    return order;
+      await em
+        .getRepository(QuoteRequest)
+        .update(request.id, { status: QuoteRequestStatus.CLOSED });
+      return order.id;
+    });
+
+    return this.ordersService.findOrFail(orderId);
   }
 
   async reject(quotationId: string, buyerUserId: string): Promise<Quotation> {
     const quotation = await this.assertBuyerOwnsQuotation(quotationId, buyerUserId);
     await this.assertQuotationIsActionable(quotation);
 
-    await this.quotationsRepository.update(quotationId, { status: QuotationStatus.REJECTED });
+    // Conditional on PENDING, so a reject cannot land after a concurrent accept.
+    const claimed = await this.quotationsRepository.update(
+      { id: quotationId, status: QuotationStatus.PENDING },
+      { status: QuotationStatus.REJECTED },
+    );
+    if (!claimed.affected) {
+      throw new BadRequestException('This quotation is no longer pending');
+    }
     await this.requestsRepository.update(quotation.quoteRequestId, {
       status: QuoteRequestStatus.CLOSED,
     });

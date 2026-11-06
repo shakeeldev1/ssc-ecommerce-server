@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { Configuration } from '@/config/configuration';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
@@ -34,11 +34,6 @@ import { WholesaleCartService } from '@/modules/wholesale/wholesale-cart.service
 
 const ORDER_RELATIONS = { items: true, statusHistory: true };
 
-interface ConsumedLine {
-  productVariantId: string;
-  quantity: number;
-}
-
 @Injectable()
 export class WholesaleOrdersService {
   constructor(
@@ -48,138 +43,176 @@ export class WholesaleOrdersService {
     private readonly orderItemsRepository: Repository<WholesaleOrderItem>,
     @InjectRepository(WholesaleOrderStatusHistory)
     private readonly statusHistoryRepository: Repository<WholesaleOrderStatusHistory>,
-    @InjectRepository(ProductVariant)
-    private readonly variantsRepository: Repository<ProductVariant>,
     private readonly cartService: WholesaleCartService,
     private readonly inventoryService: InventoryService,
     private readonly commissionService: CommissionService,
     private readonly taxService: TaxService,
     private readonly configService: ConfigService<Configuration, true>,
+    private readonly dataSource: DataSource,
   ) {}
 
   private isPaymentStubAllowed(): boolean {
     return this.configService.get('payments', { infer: true }).allowStub;
   }
 
-  /** Throws if any requested variant is no longer purchasable (product or vendor state changed). */
-  private async assertVariantsPurchasable(variantIds: string[]): Promise<void> {
-    const variants = await this.variantsRepository.find({
+  /**
+   * Throws if any requested variant can no longer be bought wholesale: the product or vendor
+   * state changed, or the vendor withdrew wholesale eligibility after the line was added.
+   * Returns the loaded variants so callers can apply further rules (MOQ) without re-querying.
+   */
+  private async assertVariantsPurchasable(
+    em: EntityManager,
+    variantIds: string[],
+  ): Promise<ProductVariant[]> {
+    const variants = await em.getRepository(ProductVariant).find({
       where: { id: In(variantIds) },
       relations: { product: { vendor: true } },
     });
-    const unavailable = findUnpurchasableVariantIds(variants, variantIds);
-    if (unavailable.length > 0) {
+    const unavailable = new Set(findUnpurchasableVariantIds(variants, variantIds));
+    for (const variant of variants) {
+      if (!variant.isWholesaleEligible) unavailable.add(variant.id);
+    }
+    if (unavailable.size > 0) {
       throw new ConflictException({
         message: 'Some items are no longer available. Please review your wholesale cart.',
-        unavailableVariantIds: unavailable,
+        unavailableVariantIds: [...unavailable],
       });
+    }
+    return variants;
+  }
+
+  /** MOQ is re-checked at checkout: a vendor may raise a variant's minimum after the line was added. */
+  private assertCartMeetsMoq(
+    variants: ProductVariant[],
+    lines: { item: { productVariantId: string; quantity: number } }[],
+  ): void {
+    for (const line of lines) {
+      const variant = variants.find((v) => v.id === line.item.productVariantId);
+      if (variant && variant.wholesaleMoq !== null && line.item.quantity < variant.wholesaleMoq) {
+        throw new BadRequestException(
+          `This variant requires a minimum order quantity of ${variant.wholesaleMoq}. Update your wholesale cart and try again.`,
+        );
+      }
     }
   }
 
   async checkout(buyerUserId: string, dto: CheckoutWholesaleDto): Promise<WholesaleOrder> {
-    const cart = await this.cartService.getSummary(buyerUserId);
-    if (cart.lines.length === 0) {
-      throw new BadRequestException('Your wholesale cart is empty');
-    }
-
     if (dto.paymentMethod === PaymentMethod.ONLINE_STUB && !this.isPaymentStubAllowed()) {
       throw new BadRequestException(
         'Online payment is not available yet. Please choose cash on delivery.',
       );
     }
 
-    await this.assertVariantsPurchasable(cart.lines.map((line) => line.item.productVariantId));
+    // One transaction under the cart lock: a double-submitted checkout waits here, then finds the
+    // cart empty, and any failure part-way (e.g. a line out of stock) rolls back all stock moves.
+    const orderId = await this.dataSource.transaction(async (em) => {
+      await this.cartService.lockCart(buyerUserId, em);
+      const cart = await this.cartService.getSummary(buyerUserId, em);
+      if (cart.lines.length === 0) {
+        throw new BadRequestException('Your wholesale cart is empty');
+      }
 
-    const subtotal = cart.subtotal;
-    const taxBreakdown = this.taxService.computeTax(subtotal);
-    const taxAmount = taxBreakdown.totalTax;
-    const totalAmount = subtotal + taxAmount;
+      const variants = await this.assertVariantsPurchasable(
+        em,
+        cart.lines.map((line) => line.item.productVariantId),
+      );
+      this.assertCartMeetsMoq(variants, cart.lines);
 
-    const consumed: ConsumedLine[] = [];
-    try {
+      const subtotal = cart.subtotal;
+      const taxBreakdown = this.taxService.computeTax(subtotal);
+      const taxAmount = taxBreakdown.totalTax;
+      const totalAmount = subtotal + taxAmount;
+
       for (const line of cart.lines) {
         const reservation = await this.inventoryService.reserve(
           line.item.productVariantId,
           line.item.quantity,
+          undefined,
+          em,
         );
-        await this.inventoryService.consumeReservation(reservation.id);
-        consumed.push({
-          productVariantId: line.item.productVariantId,
-          quantity: line.item.quantity,
-        });
+        await this.inventoryService.consumeReservation(reservation.id, em);
       }
-    } catch (error) {
-      await this.rollbackConsumedLines(consumed, buyerUserId);
-      throw error;
-    }
 
-    const isOnlinePaid = dto.paymentMethod === PaymentMethod.ONLINE_STUB;
-    const orderNumber = generateOrderNumber();
-    const order = await this.ordersRepository.save(
-      this.ordersRepository.create({
-        orderNumber,
-        invoiceNumber: `INV-${orderNumber}`,
-        buyerUserId,
-        status: isOnlinePaid ? OrderStatus.CONFIRMED : OrderStatus.PENDING,
-        paymentMethod: dto.paymentMethod,
-        paymentStatus: isOnlinePaid ? PaymentStatus.PAID : PaymentStatus.UNPAID,
-        shippingAddress: {
-          fullName: dto.shippingAddress.fullName,
-          phone: dto.shippingAddress.phone,
-          line1: dto.shippingAddress.line1,
-          line2: dto.shippingAddress.line2 ?? null,
-          city: dto.shippingAddress.city,
-          state: dto.shippingAddress.state,
-          postalCode: dto.shippingAddress.postalCode ?? null,
-          country: dto.shippingAddress.country ?? 'Pakistan',
-        },
-        subtotal,
-        taxAmount,
-        taxBreakdown,
-        totalAmount,
-      }),
-    );
-
-    await this.orderItemsRepository.save(
-      cart.lines.map((line) =>
-        this.orderItemsRepository.create({
-          orderId: order.id,
-          productVariantId: line.item.productVariantId,
-          productName: line.item.productVariant.product?.name ?? line.item.productVariant.sku,
-          sku: line.item.productVariant.sku,
-          variantAttributes: line.item.productVariant.attributes,
-          unitPrice: line.unitPrice,
-          quantity: line.item.quantity,
-          lineTotal: line.lineTotal,
+      const isOnlinePaid = dto.paymentMethod === PaymentMethod.ONLINE_STUB;
+      const orderNumber = generateOrderNumber();
+      const orders = em.getRepository(WholesaleOrder);
+      const order = await orders.save(
+        orders.create({
+          orderNumber,
+          invoiceNumber: `INV-${orderNumber}`,
+          buyerUserId,
+          status: isOnlinePaid ? OrderStatus.CONFIRMED : OrderStatus.PENDING,
+          paymentMethod: dto.paymentMethod,
+          paymentStatus: isOnlinePaid ? PaymentStatus.PAID : PaymentStatus.UNPAID,
+          shippingAddress: {
+            fullName: dto.shippingAddress.fullName,
+            phone: dto.shippingAddress.phone,
+            line1: dto.shippingAddress.line1,
+            line2: dto.shippingAddress.line2 ?? null,
+            city: dto.shippingAddress.city,
+            state: dto.shippingAddress.state,
+            postalCode: dto.shippingAddress.postalCode ?? null,
+            country: dto.shippingAddress.country ?? 'Pakistan',
+          },
+          subtotal,
+          taxAmount,
+          taxBreakdown,
+          totalAmount,
         }),
-      ),
-    );
+      );
 
-    await this.statusHistoryRepository.save(
-      this.statusHistoryRepository.create({
-        orderId: order.id,
-        status: order.status,
-        note: 'Wholesale order placed',
-        actorUserId: buyerUserId,
-      }),
-    );
+      const orderItems = em.getRepository(WholesaleOrderItem);
+      await orderItems.save(
+        cart.lines.map((line) =>
+          orderItems.create({
+            orderId: order.id,
+            productVariantId: line.item.productVariantId,
+            productName: line.item.productVariant.product?.name ?? line.item.productVariant.sku,
+            sku: line.item.productVariant.sku,
+            variantAttributes: line.item.productVariant.attributes,
+            unitPrice: line.unitPrice,
+            quantity: line.item.quantity,
+            lineTotal: line.lineTotal,
+          }),
+        ),
+      );
 
-    await this.cartService.clear(buyerUserId);
+      await em.getRepository(WholesaleOrderStatusHistory).save(
+        em.getRepository(WholesaleOrderStatusHistory).create({
+          orderId: order.id,
+          status: order.status,
+          note: 'Wholesale order placed',
+          actorUserId: buyerUserId,
+        }),
+      );
 
-    await this.commissionService.computeForOrder({
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      buyerUserId,
-      // Commission is computed on the pre-tax goods value, never on the tax.
-      totalAmount: subtotal,
-      channel: CommissionChannel.WHOLESALE,
+      await this.cartService.clear(buyerUserId, em);
+
+      await this.commissionService.computeForOrder(
+        {
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          buyerUserId,
+          // Commission is computed on the pre-tax goods value, never on the tax.
+          totalAmount: subtotal,
+          channel: CommissionChannel.WHOLESALE,
+        },
+        em,
+      );
+
+      return order.id;
     });
 
-    return this.findOrFail(order.id);
+    return this.findOrFail(orderId);
   }
 
-  /** Places a single-line order at an accepted quotation's fixed price/quantity, bypassing the cart and any tier pricing. */
+  /**
+   * Places a single-line order at an accepted quotation's fixed price/quantity, bypassing the cart and
+   * any tier pricing. Runs inside the caller's transaction (`em`), so the quotation's acceptance and
+   * this order commit or roll back together.
+   */
   async createFromQuotation(
+    em: EntityManager,
     buyerUserId: string,
     productVariantId: string,
     quantity: number,
@@ -193,25 +226,31 @@ export class WholesaleOrdersService {
       );
     }
 
-    const variant = await this.variantsRepository.findOne({
+    const variant = await em.getRepository(ProductVariant).findOne({
       where: { id: productVariantId },
       relations: { product: { vendor: true } },
     });
     if (!variant) {
       throw new NotFoundException('Product variant not found');
     }
-    await this.assertVariantsPurchasable([productVariantId]);
+    await this.assertVariantsPurchasable(em, [productVariantId]);
 
-    const reservation = await this.inventoryService.reserve(productVariantId, quantity);
-    await this.inventoryService.consumeReservation(reservation.id);
+    const reservation = await this.inventoryService.reserve(
+      productVariantId,
+      quantity,
+      undefined,
+      em,
+    );
+    await this.inventoryService.consumeReservation(reservation.id, em);
 
     const isOnlinePaid = paymentMethod === PaymentMethod.ONLINE_STUB;
     const orderNumber = generateOrderNumber();
     const lineTotal = pricePerUnit * quantity;
     const taxBreakdown = this.taxService.computeTax(lineTotal);
     const taxAmount = taxBreakdown.totalTax;
-    const order = await this.ordersRepository.save(
-      this.ordersRepository.create({
+    const orders = em.getRepository(WholesaleOrder);
+    const order = await orders.save(
+      orders.create({
         orderNumber,
         invoiceNumber: `INV-${orderNumber}`,
         buyerUserId,
@@ -235,8 +274,9 @@ export class WholesaleOrdersService {
       }),
     );
 
-    await this.orderItemsRepository.save(
-      this.orderItemsRepository.create({
+    const orderItems = em.getRepository(WholesaleOrderItem);
+    await orderItems.save(
+      orderItems.create({
         orderId: order.id,
         productVariantId,
         productName: variant.product?.name ?? variant.sku,
@@ -248,8 +288,8 @@ export class WholesaleOrdersService {
       }),
     );
 
-    await this.statusHistoryRepository.save(
-      this.statusHistoryRepository.create({
+    await em.getRepository(WholesaleOrderStatusHistory).save(
+      em.getRepository(WholesaleOrderStatusHistory).create({
         orderId: order.id,
         status: order.status,
         note: 'Order placed from an accepted quotation',
@@ -257,16 +297,19 @@ export class WholesaleOrdersService {
       }),
     );
 
-    await this.commissionService.computeForOrder({
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      buyerUserId,
-      // Commission is computed on the pre-tax goods value, never on the tax.
-      totalAmount: lineTotal,
-      channel: CommissionChannel.WHOLESALE,
-    });
+    await this.commissionService.computeForOrder(
+      {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        buyerUserId,
+        // Commission is computed on the pre-tax goods value, never on the tax.
+        totalAmount: lineTotal,
+        channel: CommissionChannel.WHOLESALE,
+      },
+      em,
+    );
 
-    return this.findOrFail(order.id);
+    return order;
   }
 
   async listMine(
@@ -324,7 +367,33 @@ export class WholesaleOrdersService {
     note?: string,
     restock = true,
   ): Promise<WholesaleOrder> {
-    const order = await this.findOrFail(orderId);
+    await this.dataSource.transaction((em) =>
+      this.applyStatusChange(em, orderId, nextStatus, actorUserId, note, restock),
+    );
+    return this.findOrFail(orderId);
+  }
+
+  /**
+   * Row-locked and transactional, like the retail order transitions: two concurrent cancellations
+   * of the same order cannot both restore stock.
+   */
+  private async applyStatusChange(
+    em: EntityManager,
+    orderId: string,
+    nextStatus: OrderStatus,
+    actorUserId: string,
+    note: string | undefined,
+    restock: boolean,
+  ): Promise<void> {
+    const order = await em.getRepository(WholesaleOrder).findOne({
+      where: { id: orderId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!order) {
+      throw new NotFoundException('Wholesale order not found');
+    }
+    const items = await em.getRepository(WholesaleOrderItem).find({ where: { orderId } });
+
     const allowed = ALLOWED_STATUS_TRANSITIONS[order.status];
     if (!allowed.includes(nextStatus)) {
       throw new BadRequestException(`Cannot move an order from ${order.status} to ${nextStatus}`);
@@ -334,61 +403,47 @@ export class WholesaleOrdersService {
       if (!CANCELLABLE_STATUSES.includes(order.status)) {
         throw new BadRequestException('This order can no longer be cancelled');
       }
-      for (const item of order.items) {
+      for (const item of items) {
         await this.inventoryService.voidSale(
           item.productVariantId,
           item.quantity,
           actorUserId,
           `Wholesale order ${order.orderNumber} cancelled`,
+          em,
         );
       }
     } else if (nextStatus === OrderStatus.RETURNED) {
-      for (const item of order.items) {
+      for (const item of items) {
         await this.inventoryService.recordReturn(
           item.productVariantId,
           item.quantity,
           restock,
           actorUserId,
           `Wholesale order ${order.orderNumber} returned`,
+          em,
         );
       }
     }
 
     if (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) {
-      await this.commissionService.reverseForOrder(order.id);
+      await this.commissionService.reverseForOrder(order.id, em);
     }
 
-    if (
+    const orders = em.getRepository(WholesaleOrder);
+    const refunded =
       (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) &&
-      order.paymentStatus === PaymentStatus.PAID
-    ) {
-      await this.ordersRepository.update(order.id, { paymentStatus: PaymentStatus.REFUNDED });
-    }
-
-    await this.ordersRepository.update(order.id, { status: nextStatus });
-    await this.statusHistoryRepository.save(
-      this.statusHistoryRepository.create({
+      order.paymentStatus === PaymentStatus.PAID;
+    await orders.update(order.id, {
+      status: nextStatus,
+      ...(refunded ? { paymentStatus: PaymentStatus.REFUNDED } : {}),
+    });
+    await em.getRepository(WholesaleOrderStatusHistory).save(
+      em.getRepository(WholesaleOrderStatusHistory).create({
         orderId: order.id,
         status: nextStatus,
         note: note ?? null,
         actorUserId,
       }),
     );
-
-    return this.findOrFail(orderId);
-  }
-
-  private async rollbackConsumedLines(
-    consumed: ConsumedLine[],
-    actorUserId: string,
-  ): Promise<void> {
-    for (const line of consumed) {
-      await this.inventoryService.voidSale(
-        line.productVariantId,
-        line.quantity,
-        actorUserId,
-        'Wholesale checkout rolled back: another item in the order was out of stock',
-      );
-    }
   }
 }

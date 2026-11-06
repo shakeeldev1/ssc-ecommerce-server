@@ -10,6 +10,7 @@ import { User } from '@/modules/users/entities/user.entity';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 import { UserStatus } from '@/modules/users/enums/user-status.enum';
 import { ListUsersQueryDto } from '@/modules/users/dto/list-users-query.dto';
+import { escapeLike } from '@/common/utils/escape-like.util';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
@@ -79,7 +80,7 @@ export class UsersService {
     if (query.role) builder.andWhere('user.role = :role', { role: query.role });
     if (query.status) builder.andWhere('user.status = :status', { status: query.status });
     if (query.search?.trim()) {
-      const search = `%${query.search.trim().toLowerCase()}%`;
+      const search = `%${escapeLike(query.search.trim().toLowerCase())}%`;
       builder.andWhere(
         "(LOWER(user.email) LIKE :search OR LOWER(user.full_name) LIKE :search OR LOWER(COALESCE(user.phone, '')) LIKE :search)",
         { search },

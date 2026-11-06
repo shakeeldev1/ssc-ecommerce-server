@@ -39,7 +39,16 @@ import { UsersModule } from '@/modules/users/users.module';
         mockProvider: MockStudentSyncProvider,
       ): StudentSyncProvider => {
         const { baseUrl, apiKey } = configService.get('externalStudentSystem', { infer: true });
-        return baseUrl && apiKey ? httpProvider : mockProvider;
+        if (baseUrl && apiKey) {
+          return httpProvider;
+        }
+        // The mock accepts any card number and logs its one-time codes, so it must never serve production.
+        if (configService.get('app', { infer: true }).env === 'production') {
+          throw new Error(
+            'Production requires EXTERNAL_STUDENT_SYSTEM_BASE_URL and EXTERNAL_STUDENT_SYSTEM_API_KEY. Refusing to start with the mock card provider.',
+          );
+        }
+        return mockProvider;
       },
     },
   ],

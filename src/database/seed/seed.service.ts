@@ -31,6 +31,15 @@ export class SeedService implements OnApplicationBootstrap {
       return;
     }
 
+    if (
+      this.configService.get('app', { infer: true }).env === 'production' &&
+      !/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{12,72}$/.test(password)
+    ) {
+      throw new Error(
+        'SEED_SUPER_ADMIN_PASSWORD must be 12-72 characters with upper, lower and numeric characters in production',
+      );
+    }
+
     const existing = await this.usersService.findByEmail(email);
     if (existing) {
       return;

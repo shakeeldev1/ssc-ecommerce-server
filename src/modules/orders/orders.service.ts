@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { escapeLike } from '@/common/utils/escape-like.util';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { Configuration } from '@/config/configuration';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
@@ -45,6 +46,7 @@ import { TaxService } from '@/modules/tax/tax.service';
 import { VendorsService } from '@/modules/vendors/vendors.service';
 import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
 import { StudentProfile } from '@/modules/students/entities/student-profile.entity';
+import { ExternalHolderType } from '@/modules/students/enums/external-holder-type.enum';
 import { User } from '@/modules/users/entities/user.entity';
 
 const ORDER_RELATIONS = { items: true, statusHistory: true };
@@ -202,7 +204,10 @@ export class OrdersService {
         cardExpiresAt = smartCard.expiresAt;
 
         // Card holder name: institution for students, user name for individuals.
-        if (cardDiscount.eligibility.holderType === 'student' && smartCard.studentProfile) {
+        if (
+          cardDiscount.eligibility.holderType === ExternalHolderType.STUDENT &&
+          smartCard.studentProfile
+        ) {
           cardHolderName =
             smartCard.studentProfile.externalInstitutionName ||
             smartCard.studentProfile.institution?.name ||
@@ -357,7 +362,7 @@ export class OrdersService {
       .where(query.status ? 'order.status = :status' : '1 = 1', { status: query.status });
 
     if (query.search?.trim()) {
-      const search = `%${query.search.trim().toLowerCase()}%`;
+      const search = `%${escapeLike(query.search.trim().toLowerCase())}%`;
       builder.andWhere(
         '(LOWER(order.order_number) LIKE :search OR LOWER(order.invoice_number) LIKE :search OR LOWER(user.full_name) LIKE :search OR LOWER(user.email) LIKE :search)',
         { search },
@@ -409,7 +414,7 @@ export class OrdersService {
       .andWhere(query.status ? 'order.status = :status' : '1 = 1', { status: query.status });
 
     if (query.search?.trim()) {
-      const search = `%${query.search.trim().toLowerCase()}%`;
+      const search = `%${escapeLike(query.search.trim().toLowerCase())}%`;
       idQuery.andWhere(
         "(LOWER(order.order_number) LIKE :search OR LOWER(order.shipping_address ->> 'fullName') LIKE :search)",
         { search },

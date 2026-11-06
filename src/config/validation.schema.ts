@@ -1,5 +1,16 @@
 import * as Joi from 'joi';
 
+const jwtSecret = Joi.string()
+  .min(16)
+  .required()
+  .when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string()
+      .min(32)
+      .pattern(/^(?!change-me)/, { name: 'not a placeholder' })
+      .required(),
+  });
+
 export const validationSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'test', 'production').default('development'),
   PORT: Joi.number().port().default(3000),
@@ -17,10 +28,19 @@ export const validationSchema = Joi.object({
   // localhost/127.0.0.1). Set explicitly to force either way.
   DB_SSL: Joi.boolean().optional(),
 
-  JWT_ACCESS_SECRET: Joi.string().min(16).required(),
+  // In production the secrets must be long and must not be the .env.example placeholder.
+  JWT_ACCESS_SECRET: jwtSecret,
   JWT_ACCESS_EXPIRES_IN: Joi.string().default('15m'),
-  JWT_REFRESH_SECRET: Joi.string().min(16).required(),
+  JWT_REFRESH_SECRET: jwtSecret,
   JWT_REFRESH_EXPIRES_IN: Joi.string().default('7d'),
+
+  // The placeholder payment method marks orders PAID without taking money; never allow it in production.
+  ALLOW_PAYMENT_STUB: Joi.boolean()
+    .default(false)
+    .when('NODE_ENV', {
+      is: 'production',
+      then: Joi.boolean().valid(false).default(false),
+    }),
 
   // Left optional until the client supplies real credentials — MediaService
   // fails with a clear error only when an upload is actually attempted.

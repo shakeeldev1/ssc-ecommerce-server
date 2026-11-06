@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, FindOptionsWhere, In, IsNull, Repository } from 'typeorm';
+import { Between, DataSource, FindOptionsWhere, In, IsNull, Repository } from 'typeorm';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { CommissionService } from '@/modules/commission/commission.service';
 import { CommissionEntry } from '@/modules/commission/entities/commission-entry.entity';
@@ -15,10 +15,9 @@ export class SettlementsService {
   constructor(
     @InjectRepository(SettlementStatement)
     private readonly statementsRepository: Repository<SettlementStatement>,
-    @InjectRepository(CommissionEntry)
-    private readonly entriesRepository: Repository<CommissionEntry>,
     private readonly commissionService: CommissionService,
     private readonly auditLogService: AuditLogService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async generate(dto: GenerateSettlementDto, actorUserId: string): Promise<SettlementStatement> {
@@ -32,33 +31,41 @@ export class SettlementsService {
     const periodEndExclusive = new Date(dto.periodEnd);
     periodEndExclusive.setDate(periodEndExclusive.getDate() + 1);
 
-    const entries = await this.entriesRepository.find({
-      where: {
-        beneficiaryUserId: dto.beneficiaryUserId,
-        status: CommissionEntryStatus.EARNED,
-        settlementStatementId: IsNull(),
-        createdAt: Between(new Date(dto.periodStart), periodEndExclusive),
-      },
-    });
+    // One transaction with the selected entries row-locked: a concurrent generate for the same
+    // beneficiary waits here and, once it proceeds, no longer sees these entries as unassigned.
+    const statement = await this.dataSource.transaction(async (em) => {
+      const entriesRepository = em.getRepository(CommissionEntry);
+      const entries = await entriesRepository.find({
+        where: {
+          beneficiaryUserId: dto.beneficiaryUserId,
+          status: CommissionEntryStatus.EARNED,
+          settlementStatementId: IsNull(),
+          createdAt: Between(new Date(dto.periodStart), periodEndExclusive),
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
 
-    const totalAmount = entries.reduce((sum, entry) => sum + entry.amount, 0);
+      const totalAmount = entries.reduce((sum, entry) => sum + entry.amount, 0);
 
-    const statement = await this.statementsRepository.save(
-      this.statementsRepository.create({
-        beneficiaryUserId: dto.beneficiaryUserId,
-        periodStart: dto.periodStart,
-        periodEnd: dto.periodEnd,
-        totalAmount,
-        entryCount: entries.length,
-      }),
-    );
-
-    if (entries.length > 0) {
-      await this.entriesRepository.update(
-        { id: In(entries.map((entry) => entry.id)) },
-        { settlementStatementId: statement.id },
+      const statements = em.getRepository(SettlementStatement);
+      const created = await statements.save(
+        statements.create({
+          beneficiaryUserId: dto.beneficiaryUserId,
+          periodStart: dto.periodStart,
+          periodEnd: dto.periodEnd,
+          totalAmount,
+          entryCount: entries.length,
+        }),
       );
-    }
+
+      if (entries.length > 0) {
+        await entriesRepository.update(
+          { id: In(entries.map((entry) => entry.id)) },
+          { settlementStatementId: created.id },
+        );
+      }
+      return created;
+    });
 
     await this.auditLogService.record({
       actorUserId,

@@ -4,9 +4,11 @@ import {
   IsDateString,
   IsEnum,
   IsInt,
+  IsNumber,
   IsOptional,
   IsPositive,
   IsString,
+  Min,
   MinLength,
 } from 'class-validator';
 import { CouponType } from '@/modules/coupons/enums/coupon-type.enum';
@@ -27,6 +29,8 @@ export class CreateCouponDto {
 
   @ApiPropertyOptional({ default: 0 })
   @IsOptional()
+  @IsNumber()
+  @Min(0)
   minOrderAmount?: number;
 
   @ApiPropertyOptional({ description: 'Caps the discount for a PERCENTAGE coupon' })
