@@ -67,7 +67,6 @@ export class ProductsController {
     return this.productsService.listAll(query);
   }
 
-  @Public()
   @Get('admin/:id')
   @Roles(UserRole.SUPER_ADMIN)
   @ApiBearerAuth()
@@ -76,6 +75,7 @@ export class ProductsController {
     return this.productsService.findForAdmin(id);
   }
 
+  @Public()
   @Get(':id')
   @ApiOperation({ summary: 'Get a product with its variants and images' })
   findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Product> {
