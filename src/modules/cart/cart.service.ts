@@ -6,7 +6,8 @@ import { CartSummary } from '@/modules/cart/interfaces/cart-summary.interface';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { isProductPurchasable } from '@/modules/catalog/utils/purchasability.util';
 
-const CART_ITEM_RELATIONS = { productVariant: { product: true } };
+// Images are needed for the cart thumbnails; without them the client crashes on `product.images`.
+const CART_ITEM_RELATIONS = { productVariant: { product: { images: true } } };
 
 @Injectable()
 export class CartService {
