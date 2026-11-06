@@ -29,6 +29,10 @@ export async function createApp(): Promise<NestExpressApplication> {
     app.set('trust proxy', 1);
   }
 
+  // CORS must run before the rate limiters: a 429 sent before CORS has no Access-Control-Allow-Origin
+  // header, so the browser reports a misleading CORS error instead of "too many requests".
+  app.enableCors({ origin: corsOrigins, credentials: true });
+
   app.use(helmet());
   app.use(compression());
   app.use(
@@ -62,7 +66,6 @@ export async function createApp(): Promise<NestExpressApplication> {
     }),
   );
 
-  app.enableCors({ origin: corsOrigins, credentials: true });
   app.setGlobalPrefix(apiPrefix);
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 
