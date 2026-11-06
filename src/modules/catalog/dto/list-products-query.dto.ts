@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 
-enum SortOption {
+export enum SortOption {
   RELEVANCE = 'relevance',
   PRICE_ASC = 'price-asc',
   PRICE_DESC = 'price-desc',

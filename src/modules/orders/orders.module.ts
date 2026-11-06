@@ -22,7 +22,16 @@ import { VendorsModule } from '@/modules/vendors/vendors.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Order, OrderItem, OrderStatusHistory, Product, ProductVariant, SmartCard, StudentProfile, User]),
+    TypeOrmModule.forFeature([
+      Order,
+      OrderItem,
+      OrderStatusHistory,
+      Product,
+      ProductVariant,
+      SmartCard,
+      StudentProfile,
+      User,
+    ]),
     CartModule,
     CardDiscountsModule,
     CouponsModule,

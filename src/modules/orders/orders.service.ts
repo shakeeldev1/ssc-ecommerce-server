@@ -494,7 +494,9 @@ export class OrdersService {
       { fulfillmentStatus: status },
     );
     if (!result.affected) {
-      throw new ConflictException('This item was updated while you were working on it. Reload and try again.');
+      throw new ConflictException(
+        'This item was updated while you were working on it. Reload and try again.',
+      );
     }
 
     await this.auditLogService.record({
@@ -647,6 +649,11 @@ export class OrdersService {
       throw new ForbiddenException('This order does not belong to you');
     }
     return order;
+  }
+
+  /** Admin view of any order, regardless of owner. */
+  async getForAdmin(orderId: string): Promise<Order> {
+    return this.findOrFail(orderId);
   }
 
   async findOrFail(orderId: string): Promise<Order> {

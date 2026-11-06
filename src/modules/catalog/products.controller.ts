@@ -1,4 +1,19 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UploadedFile, UseInterceptors, ParseUUIDPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+  ParseUUIDPipe,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -53,6 +68,14 @@ export class ProductsController {
   }
 
   @Public()
+  @Get('admin/:id')
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Admin: one product in any approval state, with its vendor' })
+  findOneForAdmin(@Param('id', ParseUUIDPipe) id: string): Promise<Product> {
+    return this.productsService.findForAdmin(id);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get a product with its variants and images' })
   findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Product> {
@@ -162,7 +185,10 @@ export class ProductsController {
   @Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
   @Post(':id/submit')
   @ApiOperation({ summary: 'Vendor: resubmit a rejected or changes-requested product for review' })
-  submitForReview(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<Product> {
+  submitForReview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<Product> {
     return this.productsService.submitForReview(id, user);
   }
 
@@ -182,7 +208,10 @@ export class ProductsController {
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a product (admin: any; vendor: their own)' })
-  async remove(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
     await this.productsService.remove(id, user);
   }
 }

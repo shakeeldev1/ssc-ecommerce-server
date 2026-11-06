@@ -14,16 +14,14 @@ import { slugify } from '@/common/utils/slug.util';
 import { Configuration } from '@/config/configuration';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import { ProductApprovalHistory } from '@/modules/catalog/entities/product-approval-history.entity';
-import {
-  assertProductApprovalTransition,
-} from '@/modules/catalog/enums/product-approval-status.enum';
+import { assertProductApprovalTransition } from '@/modules/catalog/enums/product-approval-status.enum';
 import {
   isMaterialPriceChange,
   materialProductChanges,
 } from '@/modules/catalog/utils/reapproval.util';
 import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-variant.dto';
 import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
-import { ListProductsQueryDto } from '@/modules/catalog/dto/list-products-query.dto';
+import { ListProductsQueryDto, SortOption } from '@/modules/catalog/dto/list-products-query.dto';
 import { UpdateProductVariantDto } from '@/modules/catalog/dto/update-product-variant.dto';
 import { UpdateProductDto } from '@/modules/catalog/dto/update-product.dto';
 import { ProductImage } from '@/modules/catalog/entities/product-image.entity';
@@ -104,7 +102,12 @@ export class ProductsService {
 
       const changed = materialProductChanges(product, dto);
       if (changed.length > 0) {
-        await this.sendForReapprovalIfApproved(em, product, actor, `Changed: ${changed.join(', ')}`);
+        await this.sendForReapprovalIfApproved(
+          em,
+          product,
+          actor,
+          `Changed: ${changed.join(', ')}`,
+        );
       }
     });
 
@@ -114,7 +117,10 @@ export class ProductsService {
       entityName: 'Product',
       entityId: id,
       previousValue: Object.fromEntries(
-        Object.keys(dto).map((field) => [field, (product as unknown as Record<string, unknown>)[field] ?? null]),
+        Object.keys(dto).map((field) => [
+          field,
+          (product as unknown as Record<string, unknown>)[field] ?? null,
+        ]),
       ),
       newValue: dto as unknown as Record<string, unknown>,
     });
@@ -171,13 +177,13 @@ export class ProductsService {
     );
 
     // Apply advanced sorting if needed (after fetching all data with ratings)
-    if (query.sort === 'price-asc' || query.sort === 'price-desc') {
+    if (query.sort === SortOption.PRICE_ASC || query.sort === SortOption.PRICE_DESC) {
       itemsWithStats.sort((a, b) => {
         const priceA = Math.min(...a.variants.map((v) => v.price));
         const priceB = Math.min(...b.variants.map((v) => v.price));
-        return query.sort === 'price-asc' ? priceA - priceB : priceB - priceA;
+        return query.sort === SortOption.PRICE_ASC ? priceA - priceB : priceB - priceA;
       });
-    } else if (query.sort === 'rating') {
+    } else if (query.sort === SortOption.RATING) {
       itemsWithStats.sort(
         (a, b) => (b.ratingStats?.averageRating || 0) - (a.ratingStats?.averageRating || 0),
       );
@@ -257,13 +263,21 @@ export class ProductsService {
   ): Promise<Product> {
     const product = await this.findOrFail(id);
     const needsReason =
-      status === ProductApprovalStatus.REJECTED || status === ProductApprovalStatus.CHANGES_REQUESTED;
+      status === ProductApprovalStatus.REJECTED ||
+      status === ProductApprovalStatus.CHANGES_REQUESTED;
     if (needsReason && !reason?.trim()) {
       throw new BadRequestException('A reason is required to reject a product or request changes');
     }
 
     await this.dataSource.transaction((em) =>
-      this.transitionApproval(em, id, product.approvalStatus, status, actor.id, reason?.trim() ?? null),
+      this.transitionApproval(
+        em,
+        id,
+        product.approvalStatus,
+        status,
+        actor.id,
+        reason?.trim() ?? null,
+      ),
     );
     return this.findOrFail(id);
   }
@@ -277,7 +291,9 @@ export class ProductsService {
       product.approvalStatus === ProductApprovalStatus.REJECTED ||
       product.approvalStatus === ProductApprovalStatus.CHANGES_REQUESTED;
     if (!resubmittable) {
-      throw new BadRequestException('Only a rejected or changes-requested product can be resubmitted');
+      throw new BadRequestException(
+        'Only a rejected or changes-requested product can be resubmitted',
+      );
     }
 
     await this.dataSource.transaction((em) =>
@@ -322,12 +338,16 @@ export class ProductsService {
 
     const keepsFeedback =
       to === ProductApprovalStatus.REJECTED || to === ProductApprovalStatus.CHANGES_REQUESTED;
-    const result = await em.getRepository(Product).update(
-      { id: productId, approvalStatus: from },
-      { approvalStatus: to, rejectionReason: keepsFeedback ? reason : null },
-    );
+    const result = await em
+      .getRepository(Product)
+      .update(
+        { id: productId, approvalStatus: from },
+        { approvalStatus: to, rejectionReason: keepsFeedback ? reason : null },
+      );
     if (!result.affected) {
-      throw new ConflictException('This product changed while you were working on it. Reload and try again.');
+      throw new ConflictException(
+        'This product changed while you were working on it. Reload and try again.',
+      );
     }
 
     const history = em.getRepository(ProductApprovalHistory);
@@ -400,6 +420,18 @@ export class ProductsService {
    * or from an unapproved vendor) is reported as not found, and vendor and
    * moderation fields are stripped from the response.
    */
+  /** Admin view of any product in any approval or visibility state, with its vendor. */
+  async findForAdmin(id: string): Promise<Product> {
+    const product = await this.productsRepository.findOne({
+      where: { id },
+      relations: { ...PRODUCT_RELATIONS, vendor: true },
+    });
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+    return product;
+  }
+
   async findPublicOrFail(id: string): Promise<Product> {
     const product = await this.productsRepository.findOne({
       where: { id },
@@ -445,7 +477,9 @@ export class ProductsService {
     await this.assertCanManage(product, actor);
 
     const variant = await this.findVariantOrFail(productId, variantId);
-    const threshold = this.configService.get('catalog', { infer: true }).priceChangeReapprovalPercent;
+    const threshold = this.configService.get('catalog', {
+      infer: true,
+    }).priceChangeReapprovalPercent;
 
     await this.dataSource.transaction(async (em) => {
       await em.getRepository(ProductVariant).update(variant.id, dto);

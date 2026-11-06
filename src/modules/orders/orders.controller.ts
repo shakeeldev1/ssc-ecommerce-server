@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post, Query, ParseUUIDPipe } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Patch,
+  Post,
+  Query,
+  ParseUUIDPipe,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
@@ -83,13 +93,26 @@ export class OrdersController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get one of the current order (with items and status history)' })
-  getOne(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<Order> {
+  getOne(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<Order> {
     return this.ordersService.getForUser(user.id, id);
+  }
+
+  @Get('admin/:id')
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Admin: one order with items and status history, whoever placed it' })
+  getOneForAdmin(@Param('id', ParseUUIDPipe) id: string): Promise<Order> {
+    return this.ordersService.getForAdmin(id);
   }
 
   @Get(':id/invoice')
   @ApiOperation({ summary: 'Get the invoice for one of the current order' })
-  getInvoice(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<Order> {
+  getInvoice(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<Order> {
     return this.ordersService.getForUser(user.id, id);
   }
 
