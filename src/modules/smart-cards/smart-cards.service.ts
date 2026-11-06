@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { escapeLike } from '@/common/utils/escape-like.util';
+import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { CardVerificationResultDto } from '@/modules/smart-cards/dto/card-verification-result.dto';
+import { ListSmartCardsQueryDto } from '@/modules/smart-cards/dto/list-smart-cards-query.dto';
+import { AdminSmartCardRow } from '@/modules/smart-cards/interfaces/admin-smart-card-row.interface';
 import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
 import { SmartCardStatus } from '@/modules/smart-cards/enums/smart-card-status.enum';
 import { generateQrToken } from '@/modules/smart-cards/utils/generate-card-identifiers.util';
@@ -142,6 +146,54 @@ export class SmartCardsService {
 
     await this.cardsRepository.update(card.id, { qrToken: generateQrToken() });
     return this.getLatestCardOrFail(profile.id);
+  }
+
+  /** Admin review list. Read-only: card status is owned by the external system's sync. */
+  async listForAdmin(query: ListSmartCardsQueryDto): Promise<PaginatedResult<AdminSmartCardRow>> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const builder = this.cardsRepository
+      .createQueryBuilder('card')
+      .innerJoinAndSelect('card.studentProfile', 'profile')
+      .leftJoinAndSelect('profile.user', 'holder')
+      .leftJoinAndSelect('profile.institution', 'institution');
+
+    if (query.status) builder.andWhere('card.status = :status', { status: query.status });
+    if (query.search?.trim()) {
+      const search = `%${escapeLike(query.search.trim().toLowerCase())}%`;
+      builder.andWhere(
+        "(LOWER(card.card_number) LIKE :search OR LOWER(COALESCE(holder.full_name, '')) LIKE :search OR LOWER(COALESCE(holder.email, '')) LIKE :search OR LOWER(COALESCE(profile.student_id_number, '')) LIKE :search)",
+        { search },
+      );
+    }
+
+    const [cards, total] = await builder
+      .orderBy('card.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    const items: AdminSmartCardRow[] = cards.map((card) => {
+      const profile = card.studentProfile;
+      return {
+        id: card.id,
+        cardNumber: card.cardNumber,
+        status: card.status,
+        issuedAt: card.issuedAt,
+        expiresAt: card.expiresAt,
+        createdAt: card.createdAt,
+        holder: {
+          userId: profile.userId,
+          fullName: profile.user?.fullName ?? null,
+          email: profile.user?.email ?? null,
+          phone: profile.user?.phone ?? null,
+          studentIdNumber: profile.studentIdNumber ?? null,
+          holderType: profile.externalHolderType ?? null,
+          institutionName: profile.institution?.name ?? profile.externalInstitutionName ?? null,
+        },
+      };
+    });
+    return { items, total, page, limit };
   }
 
   async verifyByQrToken(qrToken: string): Promise<CardVerificationResultDto> {

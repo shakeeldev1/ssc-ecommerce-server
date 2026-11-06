@@ -1,11 +1,14 @@
-import { Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import * as QRCode from 'qrcode';
+import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Public } from '@/modules/auth/decorators/public.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import { CardVerificationResultDto } from '@/modules/smart-cards/dto/card-verification-result.dto';
+import { ListSmartCardsQueryDto } from '@/modules/smart-cards/dto/list-smart-cards-query.dto';
+import { AdminSmartCardRow } from '@/modules/smart-cards/interfaces/admin-smart-card-row.interface';
 import { QrCodeResponseDto } from '@/modules/smart-cards/dto/qr-code-response.dto';
 import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
 import { SmartCardsService } from '@/modules/smart-cards/smart-cards.service';
@@ -57,5 +60,15 @@ export class SmartCardsController {
   @ApiOperation({ summary: 'Verify a smart card by its QR token (used by scanners/POS)' })
   verify(@Param('qrToken') qrToken: string): Promise<CardVerificationResultDto> {
     return this.smartCardsService.verifyByQrToken(qrToken);
+  }
+
+  @Get('admin/smart-cards')
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List smart cards with their holders, for admin review (no QR tokens)' })
+  listForAdmin(
+    @Query() query: ListSmartCardsQueryDto,
+  ): Promise<PaginatedResult<AdminSmartCardRow>> {
+    return this.smartCardsService.listForAdmin(query);
   }
 }
