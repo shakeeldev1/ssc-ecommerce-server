@@ -16,7 +16,9 @@ export class CategoriesController {
   @Public()
   @Get()
   @ApiOperation({ summary: 'List categories, optionally filtered by parent (omit for top-level)' })
-  list(@Query('parentId') parentId?: string): Promise<Category[]> {
+  list(
+    @Query('parentId', new ParseUUIDPipe({ optional: true })) parentId?: string,
+  ): Promise<Category[]> {
     return this.categoriesService.list(parentId);
   }
 

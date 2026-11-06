@@ -1,4 +1,5 @@
-import { isStoreManager } from '@/modules/auth/access/permissions';
+import { hasPermission, isStoreManager } from '@/modules/auth/access/permissions';
+import { Permission } from '@/modules/team/enums/permission.enum';
 import {
   BadRequestException,
   ConflictException,
@@ -36,7 +37,7 @@ import { InventoryService } from '@/modules/inventory/inventory.service';
 import { MediaService } from '@/modules/media/media.service';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 import { VendorsService } from '@/modules/vendors/vendors.service';
-import { ReviewsService } from '@/modules/reviews/reviews.service';
+import { RatingStats, ReviewsService } from '@/modules/reviews/reviews.service';
 
 const PRODUCT_RELATIONS = {
   variants: { inventory: true },
@@ -169,12 +170,7 @@ export class ProductsService {
     const [items, total] = await qb.getManyAndCount();
 
     // Enrich products with rating stats and perform advanced sorting
-    const itemsWithStats = await Promise.all(
-      items.map(async (product) => ({
-        ...product,
-        ratingStats: await this.reviewsService.getRatingStats(product.id),
-      })),
-    );
+    const itemsWithStats = await this.attachRatingStats(items);
 
     // Apply advanced sorting if needed (after fetching all data with ratings)
     if (query.sort === SortOption.PRICE_ASC || query.sort === SortOption.PRICE_DESC) {
@@ -193,6 +189,17 @@ export class ProductsService {
   }
 
   /** Admin: every product including inactive/draft listings, with the same filters as the public list. */
+  /** Adds rating aggregates to one page of products with a single query (not one per product). */
+  private async attachRatingStats(products: Product[]): Promise<(Product & { ratingStats: RatingStats })[]> {
+    const statsByProduct = await this.reviewsService.getRatingStatsForProducts(
+      products.map((product) => product.id),
+    );
+    return products.map((product) => ({
+      ...product,
+      ratingStats: statsByProduct.get(product.id) ?? { averageRating: 0, totalReviews: 0 },
+    }));
+  }
+
   async listAll(query: ListProductsQueryDto): Promise<PaginatedResult<Product>> {
     const where: FindOptionsWhere<Product> = {};
     if (query.categoryId) where.categoryId = query.categoryId;
@@ -215,12 +222,7 @@ export class ProductsService {
     });
 
     // Enrich with rating stats
-    const itemsWithStats = await Promise.all(
-      items.map(async (product) => ({
-        ...product,
-        ratingStats: await this.reviewsService.getRatingStats(product.id),
-      })),
-    );
+    const itemsWithStats = await this.attachRatingStats(items);
 
     return { items: itemsWithStats, total, page, limit };
   }
@@ -421,13 +423,24 @@ export class ProductsService {
    * moderation fields are stripped from the response.
    */
   /** Admin view of any product in any approval or visibility state, with its vendor. */
-  async findForAdmin(id: string): Promise<Product> {
+  async findForAdmin(id: string, actor: AuthenticatedUser): Promise<Product> {
     const product = await this.productsRepository.findOne({
       where: { id },
       relations: { ...PRODUCT_RELATIONS, vendor: true },
     });
     if (!product) {
       throw new NotFoundException('Product not found');
+    }
+    // Vendor bank and tax details are reviewed under the VENDORS permission, not PRODUCTS.
+    if (product.vendor && !hasPermission(actor, Permission.VENDORS)) {
+      product.vendor = {
+        ...product.vendor,
+        taxId: null,
+        contactPhone: '',
+        bankAccountName: '',
+        bankAccountNumber: '',
+        bankName: '',
+      };
     }
     return product;
   }

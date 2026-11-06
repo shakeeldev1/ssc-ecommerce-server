@@ -28,6 +28,14 @@ describe('toCsv', () => {
     expect(csv).toBe('Name,Amount,Note\r\nX,0,');
   });
 
+  it('prefixes text that spreadsheets would run as a formula, but keeps phone numbers', () => {
+    const csv = toCsv(
+      [{ name: '=HYPERLINK("http://x")', amount: -5, note: '+923001234567' }],
+      columns,
+    );
+    expect(csv).toBe(`Name,Amount,Note\r\n"'=HYPERLINK(""http://x"")",-5,+923001234567`);
+  });
+
   it('produces only a header for an empty dataset', () => {
     expect(toCsv([], columns)).toBe('Name,Amount,Note');
   });

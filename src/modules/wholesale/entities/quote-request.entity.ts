@@ -20,6 +20,7 @@ export class QuoteRequest {
   @Column({ type: 'uuid', name: 'buyer_user_id' })
   buyerUserId: string;
 
+  @Index()
   @Column({ type: 'uuid', name: 'product_variant_id' })
   productVariantId: string;
 

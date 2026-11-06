@@ -129,6 +129,8 @@ export class CouponsService {
       discountAmount = Math.min(discountAmount, coupon.maxDiscountAmount);
     }
     discountAmount = Math.min(discountAmount, subtotal);
+    // A percentage can yield more than 2 decimal places; round to the money scale used by the columns.
+    discountAmount = Math.round((discountAmount + Number.EPSILON) * 100) / 100;
 
     return { coupon, discountAmount };
   }

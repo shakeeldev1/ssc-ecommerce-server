@@ -750,9 +750,19 @@ export class OrdersService {
     const refunded =
       (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) &&
       order.paymentStatus === PaymentStatus.PAID;
+    // Cash on delivery is collected at the door, so the order is paid once it is delivered.
+    // Without this, a returned COD order never counts as paid and no refund is ever recorded.
+    const codCollected =
+      nextStatus === OrderStatus.DELIVERED &&
+      order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY &&
+      order.paymentStatus === PaymentStatus.UNPAID;
     await orders.update(order.id, {
       status: nextStatus,
-      ...(refunded ? { paymentStatus: PaymentStatus.REFUNDED } : {}),
+      ...(refunded
+        ? { paymentStatus: PaymentStatus.REFUNDED }
+        : codCollected
+          ? { paymentStatus: PaymentStatus.PAID }
+          : {}),
     });
     await em.getRepository(OrderStatusHistory).save(
       em.getRepository(OrderStatusHistory).create({

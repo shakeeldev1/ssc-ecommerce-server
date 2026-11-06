@@ -75,8 +75,11 @@ export class ProductsController {
   @RequirePermission(Permission.PRODUCTS)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Admin: one product in any approval state, with its vendor' })
-  findOneForAdmin(@Param('id', ParseUUIDPipe) id: string): Promise<Product> {
-    return this.productsService.findForAdmin(id);
+  findOneForAdmin(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<Product> {
+    return this.productsService.findForAdmin(id, user);
   }
 
   @Public()

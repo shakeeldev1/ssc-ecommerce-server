@@ -5,6 +5,7 @@ import {
   Body,
   Controller,
   Get,
+  ParseEnumPipe,
   Param,
   Patch,
   Post,
@@ -99,6 +100,7 @@ export class VendorsController {
 
   @Post('me/documents')
   @ApiBearerAuth()
+  @Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
     summary: 'Upload a verification document (business registration, tax cert, etc.)',
@@ -132,7 +134,9 @@ export class VendorsController {
   @ApiBearerAuth()
   @ApiQuery({ name: 'status', enum: VendorStatus, required: false })
   @ApiOperation({ summary: 'List vendor applications, optionally filtered by status' })
-  list(@Query('status') status?: VendorStatus): Promise<Vendor[]> {
+  list(
+    @Query('status', new ParseEnumPipe(VendorStatus, { optional: true })) status?: VendorStatus,
+  ): Promise<Vendor[]> {
     return this.vendorsService.list(status);
   }
 
@@ -142,8 +146,10 @@ export class VendorsController {
     summary: 'A handful of approved vendors for the storefront (name only, no sensitive data)',
   })
   listFeatured(@Query('limit') limit?: string): Promise<FeaturedVendor[]> {
-    const parsed = Number(limit);
-    return this.vendorsService.listFeatured(Number.isFinite(parsed) && parsed > 0 ? parsed : 8);
+    const parsed = Math.floor(Number(limit));
+    return this.vendorsService.listFeatured(
+      Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 50) : 8,
+    );
   }
 
   @Get(':id')

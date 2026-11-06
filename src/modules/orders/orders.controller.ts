@@ -1,6 +1,7 @@
 import { RequirePermission } from '@/modules/auth/decorators/require-permission.decorator';
 import { Permission } from '@/modules/team/enums/permission.enum';
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -25,6 +26,7 @@ import { Order } from '@/modules/orders/entities/order.entity';
 import { VendorAnalytics } from '@/modules/orders/interfaces/vendor-analytics.interface';
 import { VendorOrderView } from '@/modules/orders/interfaces/vendor-order-view.interface';
 import { OrdersService } from '@/modules/orders/orders.service';
+import { OrderStatus } from '@/modules/orders/enums/order-status.enum';
 import { normalizeIdempotencyKey } from '@/modules/orders/utils/normalize-idempotency-key.util';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 
@@ -129,6 +131,10 @@ export class OrdersController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateOrderStatusDto,
   ): Promise<Order> {
+    // A return must go through a return request, which also records the refund.
+    if (dto.status === OrderStatus.RETURNED) {
+      throw new BadRequestException('Returns must be recorded through an approved return request');
+    }
     return this.ordersService.updateStatus(id, dto.status, user.id, dto.note);
   }
 }

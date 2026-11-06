@@ -5,10 +5,21 @@ export interface CsvColumn<T> {
 
 type CsvValue = string | number | boolean | null | undefined;
 
+/** Text that spreadsheets would evaluate as a formula (customer-entered names, reviews, addresses). */
+const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
+/** Phone-style values such as +923001234567 are data, not formulas, so they are left as they are. */
+const PLAIN_NUMBER = /^\+?[\d\s()-]+$/;
+
+/** Prefixes a quote onto text that Excel or Sheets would otherwise run as a formula. */
+const neutralizeFormula = (value: CsvValue): CsvValue =>
+  typeof value === 'string' && FORMULA_TRIGGER.test(value) && !PLAIN_NUMBER.test(value)
+    ? `'${value}`
+    : value;
+
 /** Escapes a single CSV field per RFC 4180 (quote when it contains ", comma or newline). */
 const escapeField = (value: CsvValue): string => {
   if (value === null || value === undefined) return '';
-  const asString = String(value);
+  const asString = String(neutralizeFormula(value));
   return /[",\n\r]/.test(asString) ? `"${asString.replace(/"/g, '""')}"` : asString;
 };
 

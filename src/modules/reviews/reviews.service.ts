@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { Product } from '@/modules/catalog/entities/product.entity';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
@@ -15,6 +15,13 @@ import { OrderStatus } from '@/modules/orders/enums/order-status.enum';
 import { CreateReviewDto } from '@/modules/reviews/dto/create-review.dto';
 import { ProductReview } from '@/modules/reviews/entities/product-review.entity';
 import { ReviewStatus } from '@/modules/reviews/enums/review-status.enum';
+
+export interface RatingStats {
+  averageRating: number;
+  totalReviews: number;
+}
+
+const EMPTY_RATING_STATS: RatingStats = { averageRating: 0, totalReviews: 0 };
 
 @Injectable()
 export class ReviewsService {
@@ -98,19 +105,35 @@ export class ReviewsService {
     return { ...review, status };
   }
 
-  async getRatingStats(productId: string): Promise<{ averageRating: number; totalReviews: number }> {
-    const reviews = await this.reviewsRepository.find({
-      where: { productId, status: ReviewStatus.APPROVED },
-    });
+  async getRatingStats(productId: string): Promise<RatingStats> {
+    const stats = await this.getRatingStatsForProducts([productId]);
+    return stats.get(productId) ?? EMPTY_RATING_STATS;
+  }
 
-    if (reviews.length === 0) {
-      return { averageRating: 0, totalReviews: 0 };
+  /** Rating aggregates for many products in one query (used by product listings, avoiding one query per product). */
+  async getRatingStatsForProducts(productIds: string[]): Promise<Map<string, RatingStats>> {
+    const stats = new Map<string, RatingStats>();
+    if (productIds.length === 0) {
+      return stats;
     }
 
-    const totalRating = reviews.reduce((sum, review) => sum + review.rating, 0);
-    const averageRating = Math.round((totalRating / reviews.length) * 10) / 10;
+    const rows = await this.reviewsRepository
+      .createQueryBuilder('review')
+      .select('review.productId', 'productId')
+      .addSelect('COUNT(*)::int', 'totalReviews')
+      .addSelect('AVG(review.rating)::float', 'averageRating')
+      .where('review.productId IN (:...productIds)', { productIds })
+      .andWhere('review.status = :status', { status: ReviewStatus.APPROVED })
+      .groupBy('review.productId')
+      .getRawMany<{ productId: string; totalReviews: number; averageRating: number }>();
 
-    return { averageRating, totalReviews: reviews.length };
+    for (const row of rows) {
+      stats.set(row.productId, {
+        averageRating: Math.round(Number(row.averageRating) * 10) / 10,
+        totalReviews: Number(row.totalReviews),
+      });
+    }
+    return stats;
   }
 
   private async findDeliveredOrderForProduct(
@@ -121,23 +144,19 @@ export class ReviewsService {
     if (variants.length === 0) {
       return null;
     }
-    const variantIds = variants.map((v) => v.id);
 
-    const orderItems = await this.orderItemsRepository.find({
-      where: { productVariantId: In(variantIds) },
-    });
-    if (orderItems.length === 0) {
-      return null;
-    }
+    // One query: a delivered order of this buyer that contains any variant of the product.
+    const match = await this.ordersRepository
+      .createQueryBuilder('order')
+      .select('order.id', 'id')
+      .innerJoin(OrderItem, 'item', 'item.order_id = order.id')
+      .where('order.userId = :userId', { userId })
+      .andWhere('order.status = :status', { status: OrderStatus.DELIVERED })
+      .andWhere('item.productVariantId IN (:...variantIds)', {
+        variantIds: variants.map((v) => v.id),
+      })
+      .getRawOne<{ id: string }>();
 
-    const orders = await this.ordersRepository.find({
-      where: {
-        id: In(orderItems.map((item) => item.orderId)),
-        userId,
-        status: OrderStatus.DELIVERED,
-      },
-    });
-
-    return orders[0]?.id ?? null;
+    return match?.id ?? null;
   }
 }

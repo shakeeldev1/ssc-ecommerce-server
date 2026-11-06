@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, ParseUUIDPipe } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseEnumPipe,
+  Patch,
+  Post,
+  Query,
+  ParseUUIDPipe,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
@@ -36,7 +46,10 @@ export class ReturnsController {
   @Roles(UserRole.SUPER_ADMIN)
   @ApiQuery({ name: 'status', enum: ReturnRequestStatus, required: false })
   @ApiOperation({ summary: 'List all return/exchange requests, optionally filtered by status' })
-  listAll(@Query('status') status?: ReturnRequestStatus): Promise<ReturnRequest[]> {
+  listAll(
+    @Query('status', new ParseEnumPipe(ReturnRequestStatus, { optional: true }))
+    status?: ReturnRequestStatus,
+  ): Promise<ReturnRequest[]> {
     return this.returnsService.listAll(status);
   }
 

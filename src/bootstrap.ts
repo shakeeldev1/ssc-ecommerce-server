@@ -48,6 +48,8 @@ export async function createApp(): Promise<NestExpressApplication> {
     'otp',
     'card-activation',
     'students/me/card',
+    // Public, and each accepted application sends an OTP email to the address it names.
+    'vendors/apply',
   ].map((route) => `/${apiPrefix}/v1/${route}`);
   app.use(
     sensitiveRoutes,
