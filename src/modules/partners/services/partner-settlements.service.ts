@@ -5,7 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, IsNull, Repository, SelectQueryBuilder } from 'typeorm';
+import { Brackets, DataSource, In, IsNull, Repository, SelectQueryBuilder } from 'typeorm';
+import { escapeLike } from '@/common/utils/escape-like.util';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { MediaService } from '@/modules/media/media.service';
@@ -18,6 +19,7 @@ import { PartnerTransaction } from '@/modules/partners/entities/partner-transact
 import { Partner } from '@/modules/partners/entities/partner.entity';
 import { PartnerSettlementStatus } from '@/modules/partners/enums/partner-settlement-status.enum';
 import { PartnerTransactionStatus } from '@/modules/partners/enums/partner-transaction-status.enum';
+import { PartnerSettlementSummary } from '@/modules/partners/interfaces/partner-settlement-summary.interface';
 import { PartnerSettlementView } from '@/modules/partners/interfaces/partner-views.interface';
 import { PartnersService } from '@/modules/partners/services/partners.service';
 import {
@@ -30,6 +32,13 @@ import { sumMoney } from '@/modules/partners/utils/sale-calculation.util';
 import { toSettlementView } from '@/modules/partners/utils/partner-views.util';
 
 const PROOF_FOLDER = 'partner-settlement-proofs';
+
+const SUMMARY_KEYS: Record<PartnerSettlementStatus, keyof PartnerSettlementSummary> = {
+  [PartnerSettlementStatus.REQUESTED]: 'requested',
+  [PartnerSettlementStatus.PROOF_SUBMITTED]: 'proofSubmitted',
+  [PartnerSettlementStatus.RECEIVED]: 'received',
+  [PartnerSettlementStatus.CANCELLED]: 'cancelled',
+};
 
 @Injectable()
 export class PartnerSettlementsService {
@@ -278,8 +287,54 @@ export class PartnerSettlementsService {
   ): Promise<PaginatedResult<PartnerSettlementView>> {
     const { partner } = await this.partnersService.getMembership(userId);
     const builder = this.baseQuery().where('s.partnerId = :partnerId', { partnerId: partner.id });
-    if (query.status) builder.andWhere('s.status = :status', { status: query.status });
+    this.applyFilters(builder, query);
     return this.paginate(builder, query.page ?? 1, query.limit ?? 20);
+  }
+
+  /** Count and amount per status for the partner's stats cards. Not affected by list filters. */
+  async summaryForPartner(userId: string): Promise<PartnerSettlementSummary> {
+    const { partner } = await this.partnersService.getMembership(userId);
+    const rows = await this.settlementsRepository
+      .createQueryBuilder('s')
+      .select('s.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .addSelect('COALESCE(SUM(s.amount), 0)', 'amount')
+      .where('s.partnerId = :partnerId', { partnerId: partner.id })
+      .groupBy('s.status')
+      .getRawMany<{ status: PartnerSettlementStatus; count: string; amount: string }>();
+
+    const summary: PartnerSettlementSummary = {
+      requested: { count: 0, amount: 0 },
+      proofSubmitted: { count: 0, amount: 0 },
+      received: { count: 0, amount: 0 },
+      cancelled: { count: 0, amount: 0 },
+    };
+    for (const row of rows) {
+      summary[SUMMARY_KEYS[row.status]] = { count: Number(row.count), amount: Number(row.amount) };
+    }
+    return summary;
+  }
+
+  private applyFilters(
+    builder: SelectQueryBuilder<PartnerSettlement>,
+    query: ListPartnerSettlementsQueryDto,
+  ): void {
+    if (query.status) builder.andWhere('s.status = :status', { status: query.status });
+    if (query.dueFrom) builder.andWhere('s.dueDate >= :dueFrom', { dueFrom: query.dueFrom });
+    if (query.dueTo) builder.andWhere('s.dueDate <= :dueTo', { dueTo: query.dueTo });
+
+    const term = query.search?.trim();
+    if (term) {
+      const pattern = `%${escapeLike(term.toLowerCase())}%`;
+      builder.andWhere(
+        new Brackets((qb) =>
+          qb
+            .where("LOWER(COALESCE(s.note, '')) LIKE :pattern", { pattern })
+            .orWhere('CAST(s.amount AS TEXT) LIKE :pattern')
+            .orWhere('CAST(s.dueDate AS TEXT) LIKE :pattern'),
+        ),
+      );
+    }
   }
 
   async listForAdmin(query: ListAdminSettlementsQueryDto): Promise<PaginatedResult<PartnerSettlementView>> {

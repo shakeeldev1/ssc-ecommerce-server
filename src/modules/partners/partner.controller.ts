@@ -39,6 +39,7 @@ import {
   PartnerTransactionView,
 } from '@/modules/partners/interfaces/partner-views.interface';
 import { PartnerSalesService } from '@/modules/partners/services/partner-sales.service';
+import { PartnerSettlementSummary } from '@/modules/partners/interfaces/partner-settlement-summary.interface';
 import { PartnerSettlementsService } from '@/modules/partners/services/partner-settlements.service';
 import { PartnerTeamService } from '@/modules/partners/services/partner-team.service';
 import { PartnersService } from '@/modules/partners/services/partners.service';
@@ -126,6 +127,12 @@ export class PartnerController {
     @Query() query: ListPartnerSettlementsQueryDto,
   ): Promise<PaginatedResult<PartnerSettlementView>> {
     return this.settlementsService.listForPartner(user.id, query);
+  }
+
+  @Get('settlements/summary')
+  @ApiOperation({ summary: 'Totals per payment status for your settlements' })
+  settlementSummary(@CurrentUser() user: AuthenticatedUser): Promise<PartnerSettlementSummary> {
+    return this.settlementsService.summaryForPartner(user.id);
   }
 
   @Post('settlements/:id/proof')
