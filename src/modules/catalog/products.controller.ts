@@ -11,6 +11,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UploadedFile,
   UseInterceptors,
@@ -28,11 +29,13 @@ import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-va
 import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
 import { ListProductsQueryDto } from '@/modules/catalog/dto/list-products-query.dto';
 import { UpdateProductApprovalDto } from '@/modules/catalog/dto/update-product-approval.dto';
+import { SetVariantStockDto } from '@/modules/catalog/dto/set-variant-stock.dto';
 import { UpdateProductVariantDto } from '@/modules/catalog/dto/update-product-variant.dto';
 import { UpdateProductDto } from '@/modules/catalog/dto/update-product.dto';
 import { ProductApprovalHistory } from '@/modules/catalog/entities/product-approval-history.entity';
 import { ProductImage } from '@/modules/catalog/entities/product-image.entity';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
+import { Inventory } from '@/modules/inventory/entities/inventory.entity';
 import { Product } from '@/modules/catalog/entities/product.entity';
 import { ProductsService } from '@/modules/catalog/products.service';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
@@ -138,6 +141,20 @@ export class ProductsController {
     @Body() dto: UpdateProductVariantDto,
   ): Promise<ProductVariant> {
     return this.productsService.updateVariant(productId, variantId, dto, user);
+  }
+
+  @ApiBearerAuth()
+  @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
+  @Put(':id/variants/:variantId/stock')
+  @ApiOperation({ summary: 'Set the on-hand stock of a variant to a counted quantity' })
+  setVariantStock(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) productId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
+    @Body() dto: SetVariantStockDto,
+  ): Promise<Inventory> {
+    return this.productsService.setVariantStock(productId, variantId, dto.quantity, user, dto.reason);
   }
 
   @ApiBearerAuth()

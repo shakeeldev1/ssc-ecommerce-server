@@ -33,6 +33,7 @@ import { ProductApprovalStatus } from '@/modules/catalog/enums/product-approval-
 import { isProductPurchasable } from '@/modules/catalog/utils/purchasability.util';
 import { VendorStatus } from '@/modules/vendors/enums/vendor-status.enum';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
+import { Inventory } from '@/modules/inventory/entities/inventory.entity';
 import { InventoryService } from '@/modules/inventory/inventory.service';
 import { MediaService } from '@/modules/media/media.service';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
@@ -328,6 +329,38 @@ export class ProductsService {
    * Moves a product between approval states in `em`: one conditional update (so two racing
    * decisions cannot both apply), a history row, and an audit entry.
    */
+  /**
+   * Sets a variant's on-hand stock to an exact count. The change is applied through the inventory
+   * ledger, so it is recorded as a manual correction. Owners and store managers only.
+   */
+  async setVariantStock(
+    productId: string,
+    variantId: string,
+    quantity: number,
+    actor: AuthenticatedUser,
+    reason?: string,
+  ): Promise<Inventory> {
+    const product = await this.findOrFail(productId);
+    await this.assertCanManage(product, actor);
+
+    const variant = await this.variantsRepository.findOne({ where: { id: variantId, productId } });
+    if (!variant) {
+      throw new NotFoundException('Product variant not found');
+    }
+
+    const current = await this.inventoryService.getByVariantId(variantId);
+    const change = quantity - current.availableQuantity;
+    if (change === 0) {
+      return current;
+    }
+    return this.inventoryService.manualAdjustment(
+      variantId,
+      change,
+      actor.id,
+      reason?.trim() || 'Stock count updated by vendor',
+    );
+  }
+
   private async transitionApproval(
     em: EntityManager,
     productId: string,
