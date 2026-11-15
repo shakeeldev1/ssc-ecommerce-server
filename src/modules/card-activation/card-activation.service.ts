@@ -99,7 +99,7 @@ export class CardActivationService {
     });
 
     try {
-      // Card OTP already proved the holder controls this email/identity —
+      // Card OTP already proved the holder controls this email/identity 
       // no separate email-verification loop needed on top of it.
       await this.usersService.markEmailVerified(user.id);
       await this.attachCard(user.id, normalized, externalProfile);
@@ -150,7 +150,7 @@ export class CardActivationService {
    * Re-reads the current card from the issuer and mirrors its status,
    * validity dates and holder details (e.g. after the school updated the
    * roll number or logo, or the issuer renewed/suspended the card).
-   * Exposed as "renew" — SSC can't extend a card itself.
+   * Exposed as "renew"  SSC can't extend a card itself.
    */
   async refreshFromIssuer(userId: string): Promise<SmartCard> {
     const card = await this.smartCardsService.getCurrentCard(userId);

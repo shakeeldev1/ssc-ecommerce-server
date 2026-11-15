@@ -7,7 +7,7 @@ interface EntityResponse<T> {
   data: T;
 }
 
-describe('Phase 2 — Students, Directory & Smart Cards (e2e)', () => {
+describe('Phase 2  Students, Directory & Smart Cards (e2e)', () => {
   const studentEmail = `phase2-${Date.now()}@example.com`;
   const studentPassword = 'P@ssw0rd123';
 

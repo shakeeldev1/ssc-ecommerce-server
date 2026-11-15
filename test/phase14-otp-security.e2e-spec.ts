@@ -11,7 +11,7 @@ async function registerStudent(email: string): Promise<void> {
     .expect(201);
 }
 
-describe('Phase 14 — OTP security (e2e)', () => {
+describe('Phase 14  OTP security (e2e)', () => {
   beforeAll(async () => {
     await startTestServer();
   }, 120_000);

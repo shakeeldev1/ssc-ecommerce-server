@@ -25,7 +25,7 @@ const decimalTransformer = {
  * table: wholesale orders have no coupon/student-discount concepts and their
  * line prices come from the pricing engine (tiers/negotiated buyer prices)
  * rather than the variant's flat retail price. Both channels share the same
- * `InventoryService` — stock is one pool regardless of sales channel.
+ * `InventoryService`  stock is one pool regardless of sales channel.
  */
 @Entity('wholesale_orders')
 export class WholesaleOrder {

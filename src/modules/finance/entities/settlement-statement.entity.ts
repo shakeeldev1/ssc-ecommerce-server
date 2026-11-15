@@ -15,7 +15,7 @@ const decimalTransformer = {
   from: (value?: string) => (value === undefined || value === null ? value : parseFloat(value)),
 };
 
-/** A finalized statement of what one beneficiary earned over one period — generated once, entries locked to it so they can't be double-counted in a later statement. */
+/** A finalized statement of what one beneficiary earned over one period  generated once, entries locked to it so they can't be double-counted in a later statement. */
 @Entity('settlement_statements')
 export class SettlementStatement {
   @PrimaryGeneratedColumn('uuid')

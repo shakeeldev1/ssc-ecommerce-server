@@ -142,7 +142,7 @@ export class VendorsService {
     });
   }
 
-  /** Public — only ever the handful of fields safe to show on the storefront. */
+  /** Public  only ever the handful of fields safe to show on the storefront. */
   async listFeatured(limit: number): Promise<FeaturedVendor[]> {
     const vendors = await this.vendorsRepository.find({
       where: { status: VendorStatus.APPROVED },

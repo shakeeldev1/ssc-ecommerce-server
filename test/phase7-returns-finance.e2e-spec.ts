@@ -62,7 +62,7 @@ async function findEntryForOrder(
   ).data.items.find((e) => e.orderId === orderId);
 }
 
-describe('Phase 7 — Returns/Refunds/Exchanges & Finance/Settlement (e2e)', () => {
+describe('Phase 7  Returns/Refunds/Exchanges & Finance/Settlement (e2e)', () => {
   let adminToken: string;
   let buyerToken: string;
   let otherBuyerToken: string;
@@ -243,7 +243,7 @@ describe('Phase 7 — Returns/Refunds/Exchanges & Finance/Settlement (e2e)', () 
         .expect(400);
     });
 
-    it('lets the buyer request again and admin approve it — restocks, refunds nothing (COD/unpaid), reverses commission', async () => {
+    it('lets the buyer request again and admin approve it  restocks, refunds nothing (COD/unpaid), reverses commission', async () => {
       const beforeInventory = await request(baseUrl)
         .get(`/inventory/variants/${variantId}`)
         .set('Authorization', `Bearer ${adminToken}`)
@@ -385,7 +385,7 @@ describe('Phase 7 — Returns/Refunds/Exchanges & Finance/Settlement (e2e)', () 
         .get(`/orders/${order.id}`)
         .set('Authorization', `Bearer ${buyerToken}`)
         .expect(200);
-      expect((afterOrder.body as EntityResponse<{ status: string }>).data.status).toBe('delivered'); // unchanged — an exchange doesn't transition the order
+      expect((afterOrder.body as EntityResponse<{ status: string }>).data.status).toBe('delivered'); // unchanged  an exchange doesn't transition the order
 
       const afterOriginal = await request(baseUrl)
         .get(`/inventory/variants/${variantId}`)

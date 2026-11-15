@@ -11,7 +11,7 @@ async function getUserId(token: string): Promise<string> {
   return (res.body as EntityResponse<{ id: string }>).data.id;
 }
 
-describe('Phase 4 — Retail E-Commerce (e2e)', () => {
+describe('Phase 4  Retail E-Commerce (e2e)', () => {
   let adminToken: string;
   let studentToken: string;
   let studentId: string;

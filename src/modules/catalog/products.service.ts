@@ -396,7 +396,7 @@ export class ProductsService {
     return this.productsRepository.count({ where: { isActive: true } });
   }
 
-  /** A vendor's own catalogue, including inactive listings — not the public storefront view. */
+  /** A vendor's own catalogue, including inactive listings  not the public storefront view. */
   async listMine(actor: AuthenticatedUser): Promise<Product[]> {
     const vendorId = await this.vendorsService.getApprovedVendorIdForUser(actor.id);
     return this.productsRepository.find({

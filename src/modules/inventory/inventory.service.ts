@@ -181,7 +181,7 @@ export class InventoryService {
   }
 
   /**
-   * Undoes a sale that must be voided entirely — e.g. a checkout that failed
+   * Undoes a sale that must be voided entirely  e.g. a checkout that failed
    * partway through, or an order cancelled before it ever shipped. Unlike
    * `recordReturn`, nothing was actually received back from a customer, so
    * `totalSoldQuantity` itself is reversed instead of counting it as sold
@@ -221,7 +221,7 @@ export class InventoryService {
     });
   }
 
-  /** Holds stock for a limited time (e.g. an item added to a cart) — see StockReservation. */
+  /** Holds stock for a limited time (e.g. an item added to a cart)  see StockReservation. */
   async reserve(
     productVariantId: string,
     quantity: number,

@@ -11,7 +11,7 @@ export class TaxService {
   constructor(private readonly configService: ConfigService<Configuration, true>) {}
 
   /**
-   * Computes GST/PST/WHT on a taxable base (the net goods value — subtotal minus
+   * Computes GST/PST/WHT on a taxable base (the net goods value  subtotal minus
    * any discount). Rates come from config and default to 0, so with no tax
    * configured this returns an all-zero breakdown and changes no totals.
    */

@@ -51,7 +51,7 @@ export interface CommissionConfig {
 
 /**
  * Tax rates (percent) applied at checkout. All default to 0, so tax is off
- * until the client configures real rates — the engine never invents a charge.
+ * until the client configures real rates  the engine never invents a charge.
  * Typical Pakistan values: GST 17, PST varies by province, WHT where applicable.
  */
 export interface TaxConfig {

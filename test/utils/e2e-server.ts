@@ -32,7 +32,7 @@ async function waitUntilReady(): Promise<void> {
 /**
  * Runs the actual compiled server (dist/main.js) as a child process and
  * waits for it to accept requests. Tests exercise it over real HTTP,
- * matching exactly how it runs in production/dev — see PROJECT_PLAN.md
+ * matching exactly how it runs in production/dev  see PROJECT_PLAN.md
  * notes on the vitest/vite-node + pg enum-introspection incompatibility
  * that made an in-process NestJS TestingModule unreliable in this repo.
  */
@@ -44,14 +44,14 @@ export async function startTestServer(): Promise<void> {
       ...process.env,
       PORT: String(TEST_PORT),
       // Force the deterministic MockStudentSyncProvider regardless of what
-      // .env has configured for the live external system — e2e tests must
+      // .env has configured for the live external system  e2e tests must
       // stay isolated from it (no real OTP emails, no dependency on its
       // uptime/test data).
       EXTERNAL_STUDENT_SYSTEM_BASE_URL: '',
       EXTERNAL_STUDENT_SYSTEM_API_KEY: '',
       // Zero out the commission return-window hold so entries are
       // immediately releasable to EARNED in tests, instead of waiting
-      // real days — see CommissionService.recordEntry.
+      // real days  see CommissionService.recordEntry.
       COMMISSION_HOLD_WINDOW_DAYS: '0',
       // The placeholder payment method is disabled by default; tests that exercise
       // it opt in here. Production must keep this false until a real gateway exists.
@@ -85,7 +85,7 @@ export function stopTestServer(): void {
 
 /**
  * Reads the last OTP code the stubbed ConsoleOtpProvider logged for the
- * given identifier (email/phone) — used by tests since delivery is a stub,
+ * given identifier (email/phone)  used by tests since delivery is a stub,
  * not a real email/SMS inbox we could otherwise check.
  */
 export function getLastOtpCode(identifier: string): string {

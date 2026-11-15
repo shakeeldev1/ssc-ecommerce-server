@@ -7,7 +7,7 @@ interface EntityResponse<T> {
   data: T;
 }
 
-describe('Phase 3 — Catalog & Inventory (e2e)', () => {
+describe('Phase 3  Catalog & Inventory (e2e)', () => {
   let adminToken: string;
   let studentToken: string;
   let categoryId: string;
@@ -255,7 +255,7 @@ describe('Phase 3 — Catalog & Inventory (e2e)', () => {
     });
 
     it('restock adds to the running available balance', async () => {
-      // Reserve/release/consume have no HTTP endpoint yet — they're internal
+      // Reserve/release/consume have no HTTP endpoint yet  they're internal
       // InventoryService methods Phase 4's cart/checkout will call directly.
       const res = await request(baseUrl)
         .post(`/inventory/variants/${variantId}/restock`)

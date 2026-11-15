@@ -77,7 +77,7 @@ export class CardDiscountsService {
 
   /**
    * The holder type of the user's currently-usable card (active and not
-   * past expiry), or null. Independent of whether a discount is configured —
+   * past expiry), or null. Independent of whether a discount is configured 
    * also used to gate "student-only" coupons to real school-linked students.
    */
   async resolveActiveHolder(
@@ -179,7 +179,7 @@ export class CardDiscountsService {
         this.settingsRepository.create({ holderType, discountPercent: 0, isActive: false }),
       );
     } catch {
-      // Concurrent first access created it — read it back.
+      // Concurrent first access created it  read it back.
       const created = await this.settingsRepository.findOne({ where: { holderType } });
       if (!created) {
         throw new NotFoundException('Card discount setting not found');

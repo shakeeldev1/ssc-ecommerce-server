@@ -48,7 +48,7 @@ export class CommissionEntry {
   @Column({ type: 'enum', enum: CommissionChannel, name: 'order_channel' })
   orderChannel: CommissionChannel;
 
-  /** References either `orders` or `wholesale_orders` depending on orderChannel — no single FK is possible across both. */
+  /** References either `orders` or `wholesale_orders` depending on orderChannel  no single FK is possible across both. */
   @Index()
   @Column({ type: 'uuid', name: 'order_id' })
   orderId: string;
@@ -82,7 +82,7 @@ export class CommissionEntry {
 
   /**
    * Set only for entries auto-held during the return window (see
-   * CommissionService.computeForOrder) — null for a manually on-hold rule
+   * CommissionService.computeForOrder)  null for a manually on-hold rule
    * (never auto-releases) and for zeroed/reversed entries (nothing to
    * release). Lazily checked and flipped to EARNED on read, mirroring the
    * stock-reservation lazy-expiry pattern from Phase 3.

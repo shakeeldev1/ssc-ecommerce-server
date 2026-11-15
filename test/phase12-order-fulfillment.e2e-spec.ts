@@ -30,7 +30,7 @@ const SHIPPING_ADDRESS = {
   state: 'Punjab',
 };
 
-describe('Phase 12 — Vendor order fulfillment (e2e)', () => {
+describe('Phase 12  Vendor order fulfillment (e2e)', () => {
   let adminToken: string;
   let categoryId: string;
 

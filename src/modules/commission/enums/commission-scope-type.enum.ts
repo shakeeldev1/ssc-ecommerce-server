@@ -1,7 +1,7 @@
 /**
  * What a rule is matched against. The hierarchy tiers (school -> chain ->
  * district -> region -> head office) map 1:1 onto INSTITUTION/SCHOOL_CHAIN/
- * DISTRICT/REGION/GLOBAL — there is deliberately no separate "beneficiary
+ * DISTRICT/REGION/GLOBAL  there is deliberately no separate "beneficiary
  * role" field: the scope alone determines which tier a rule fills, and
  * routing walks these five in order for every order. CAMPAIGN is a sixth,
  * independent lane for affiliate/referral-code commissions.

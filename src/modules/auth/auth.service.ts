@@ -184,7 +184,7 @@ export class AuthService {
   /**
    * Completes the "set your password" step after card activation, which
    * logs the holder in with an unusable random password rather than
-   * requiring one up front — see PROJECT_PLAN.md's card-activation notes.
+   * requiring one up front  see PROJECT_PLAN.md's card-activation notes.
    * Not a general password-reset endpoint: rejects if a real password is
    * already set (that'll be its own OTP-verified flow later).
    */

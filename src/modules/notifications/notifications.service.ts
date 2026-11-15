@@ -16,7 +16,7 @@ export class NotificationsService {
   /**
    * Best-effort delivery: notifications are a side effect, never a gate. A
    * missing recipient is skipped, and a provider failure is logged but never
-   * thrown — a checkout or status update must not fail because an SMS didn't.
+   * thrown  a checkout or status update must not fail because an SMS didn't.
    */
   async notify(message: NotificationMessage): Promise<void> {
     if (!message.recipient) return;

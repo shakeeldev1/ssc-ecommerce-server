@@ -29,7 +29,7 @@ export class CreateCommissionRuleDto {
 
   @ApiPropertyOptional({
     description:
-      'Region/District/Institution/SchoolChain id — required for every scopeType except GLOBAL and CAMPAIGN',
+      'Region/District/Institution/SchoolChain id  required for every scopeType except GLOBAL and CAMPAIGN',
   })
   @IsOptional()
   @IsUUID()

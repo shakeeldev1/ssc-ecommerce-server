@@ -43,7 +43,7 @@ export class CommissionRule {
   @Column({ type: 'uuid', name: 'scope_id', nullable: true })
   scopeId: string | null;
 
-  /** Only set (and only matched) when scopeType is CAMPAIGN — a referral/affiliate code entered at checkout. */
+  /** Only set (and only matched) when scopeType is CAMPAIGN  a referral/affiliate code entered at checkout. */
   @Index()
   @Column({ type: 'varchar', length: 64, name: 'campaign_code', nullable: true })
   campaignCode: string | null;
@@ -78,7 +78,7 @@ export class CommissionRule {
   })
   maxAmount: number | null;
 
-  /** Tie-breaker when more than one rule matches the same scope — highest wins. */
+  /** Tie-breaker when more than one rule matches the same scope  highest wins. */
   @Column({ type: 'int', default: 0 })
   priority: number;
 

@@ -33,9 +33,9 @@ export interface ExternalCardProfile {
   bFormNumber: string | null;
   /** CNIC number (individual holders only). */
   cnicNumber: string | null;
-  /** Address line — guardian's for students, own for individuals. */
+  /** Address line  guardian's for students, own for individuals. */
   address: string | null;
-  /** City — guardian's for students, own for individuals. */
+  /** City  guardian's for students, own for individuals. */
   city: string | null;
   // Emergency contact: guardian (students) / nominee (individuals).
   guardianName: string | null;
@@ -53,7 +53,7 @@ export interface ExternalCardProfile {
 /**
  * Talks to the external Student Smart Card system
  * (see EXTERNAL_INTEGRATION_SPEC.md) to verify a physical card and pull the
- * holder's profile. Cards are issued and owned by that system — SSC never
+ * holder's profile. Cards are issued and owned by that system  SSC never
  * generates its own card numbers.
  */
 export interface StudentSyncProvider {

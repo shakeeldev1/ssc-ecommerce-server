@@ -31,7 +31,7 @@ const SHIPPING_ADDRESS = {
   state: 'Punjab',
 };
 
-describe('Phase 13 — Returns and commission hardening (e2e)', () => {
+describe('Phase 13  Returns and commission hardening (e2e)', () => {
   let adminToken: string;
   let categoryId: string;
   let variantId: string;

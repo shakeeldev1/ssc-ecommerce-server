@@ -13,7 +13,7 @@ import { ReturnRequestType } from '@/modules/returns/enums/return-request-type.e
 /**
  * Scoped to the whole order for a RETURN (mirrors how OrdersService/
  * WholesaleOrdersService already restock every line on a RETURNED
- * transition) — an EXCHANGE instead targets one specific line (orderItemId)
+ * transition)  an EXCHANGE instead targets one specific line (orderItemId)
  * and swaps it for replacementVariantId. No partial-quantity returns.
  */
 /** At most one open (requested) return or exchange per order; enforced by the database. */
@@ -29,7 +29,7 @@ export class ReturnRequest {
   @Column({ type: 'enum', enum: CommissionChannel, name: 'order_channel' })
   orderChannel: CommissionChannel;
 
-  /** References either `orders` or `wholesale_orders` depending on orderChannel — no single FK is possible across both. */
+  /** References either `orders` or `wholesale_orders` depending on orderChannel  no single FK is possible across both. */
   @Index()
   @Column({ type: 'uuid', name: 'order_id' })
   orderId: string;
@@ -50,11 +50,11 @@ export class ReturnRequest {
   @Column({ type: 'boolean', default: true })
   restock: boolean;
 
-  /** Required for EXCHANGE — the specific order line being swapped (from `order_items` or `wholesale_order_items`). */
+  /** Required for EXCHANGE  the specific order line being swapped (from `order_items` or `wholesale_order_items`). */
   @Column({ type: 'uuid', name: 'order_item_id', nullable: true })
   orderItemId: string | null;
 
-  /** Required for EXCHANGE — the variant the buyer wants instead. */
+  /** Required for EXCHANGE  the variant the buyer wants instead. */
   @Column({ type: 'uuid', name: 'replacement_variant_id', nullable: true })
   replacementVariantId: string | null;
 

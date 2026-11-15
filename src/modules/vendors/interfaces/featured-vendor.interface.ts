@@ -1,4 +1,4 @@
-/** Deliberately narrow — never leak bank/tax/contact details through the public endpoint. */
+/** Deliberately narrow  never leak bank/tax/contact details through the public endpoint. */
 export interface FeaturedVendor {
   id: string;
   businessName: string;

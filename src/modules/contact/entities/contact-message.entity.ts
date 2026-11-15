@@ -1,6 +1,6 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
 
-/** Public "Contact us" submissions — reviewed by an admin, not auto-replied to. */
+/** Public "Contact us" submissions  reviewed by an admin, not auto-replied to. */
 @Entity('contact_messages')
 export class ContactMessage {
   @PrimaryGeneratedColumn('uuid')

@@ -19,7 +19,7 @@ const SHIPPING_ADDRESS = {
   state: 'Punjab',
 };
 
-describe('Phase 8 — Vendor product purchasability (e2e)', () => {
+describe('Phase 8  Vendor product purchasability (e2e)', () => {
   let adminToken: string;
   let vendorToken: string;
   let vendorId: string;

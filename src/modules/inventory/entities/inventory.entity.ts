@@ -32,7 +32,7 @@ export class Inventory {
   @Column({ type: 'int', name: 'damaged_quantity', default: 0 })
   damagedQuantity: number;
 
-  /** Lifetime counters for reporting — not "currently held" stock. */
+  /** Lifetime counters for reporting  not "currently held" stock. */
   @Column({ type: 'int', name: 'total_sold_quantity', default: 0 })
   totalSoldQuantity: number;
 

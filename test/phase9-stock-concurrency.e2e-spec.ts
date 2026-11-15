@@ -21,7 +21,7 @@ const SHIPPING_ADDRESS = {
 
 const CHECKOUT_BODY = { shippingAddress: SHIPPING_ADDRESS, paymentMethod: 'cod' };
 
-describe('Phase 9 — Stock and checkout under concurrency (e2e)', () => {
+describe('Phase 9  Stock and checkout under concurrency (e2e)', () => {
   let adminToken: string;
   let variantId: string;
 

@@ -53,7 +53,7 @@ export class SmartCardsService {
 
   /**
    * Activates (or, if one already exists, re-issues) a smart card using a
-   * card number issued by the external Student Smart Card system — see
+   * card number issued by the external Student Smart Card system  see
    * EXTERNAL_INTEGRATION_SPEC.md. Called only after that system has already
    * confirmed OTP verification for this card number; SSC never generates
    * its own card numbers.

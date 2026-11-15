@@ -50,7 +50,7 @@ export class User {
    * False for accounts created via card activation, which sets an unusable
    * random password so the holder is logged in immediately via the tokens
    * issued at activation time, then prompted to set a real one afterward
-   * (see AuthService.setPassword) — no separate email round-trip needed.
+   * (see AuthService.setPassword)  no separate email round-trip needed.
    */
   @Column({ type: 'boolean', name: 'is_password_set', default: true })
   isPasswordSet: boolean;

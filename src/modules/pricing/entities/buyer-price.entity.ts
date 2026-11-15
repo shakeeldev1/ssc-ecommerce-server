@@ -12,7 +12,7 @@ const decimalTransformer = {
   from: (value?: string) => (value === undefined || value === null ? value : parseFloat(value)),
 };
 
-/** A negotiated price for one specific wholesale buyer on one variant — overrides any price tier. */
+/** A negotiated price for one specific wholesale buyer on one variant  overrides any price tier. */
 @Entity('buyer_prices')
 @Index(['productVariantId', 'buyerUserId'], { unique: true })
 export class BuyerPrice {

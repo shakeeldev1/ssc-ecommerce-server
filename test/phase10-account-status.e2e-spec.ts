@@ -13,7 +13,7 @@ interface TokensResponse {
 
 const PASSWORD = 'P@ssw0rd123';
 
-describe('Phase 10 — Account status and vendor lifecycle (e2e)', () => {
+describe('Phase 10  Account status and vendor lifecycle (e2e)', () => {
   let adminToken: string;
 
   async function login(email: string): Promise<TokensResponse['data']> {

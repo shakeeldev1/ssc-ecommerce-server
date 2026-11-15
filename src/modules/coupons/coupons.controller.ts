@@ -64,7 +64,7 @@ export class CouponsController {
       dto.code,
       user.id,
       Math.max(0, cart.subtotal - cardDiscount.discountAmount),
-      // "Student-only" coupons need a real, active school-linked card —
+      // "Student-only" coupons need a real, active school-linked card 
       // individual card holders share the STUDENT role but aren't students.
       await this.cardDiscountsService.isVerifiedSchoolStudent(user.id),
     );

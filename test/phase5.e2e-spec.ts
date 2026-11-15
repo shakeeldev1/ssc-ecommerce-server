@@ -19,7 +19,7 @@ async function findVendorIdByToken(adminToken: string, vendorToken: string): Pro
   return (meRes.body as EntityResponse<{ id: string }>).data.id;
 }
 
-describe('Phase 5 — Vendor Management (e2e)', () => {
+describe('Phase 5  Vendor Management (e2e)', () => {
   let adminToken: string;
   let studentToken: string;
   let categoryId: string;

@@ -43,7 +43,7 @@ const SHIPPING_ADDRESS = {
   state: 'Punjab',
 };
 
-describe('Phase 6 — Multi-Tier Commission & Incentive Engine (e2e)', () => {
+describe('Phase 6  Multi-Tier Commission & Incentive Engine (e2e)', () => {
   let adminToken: string;
   let buyerToken: string;
 
@@ -330,7 +330,7 @@ describe('Phase 6 — Multi-Tier Commission & Incentive Engine (e2e)', () => {
       expect(institutionEntry?.amount).toBe(40); // 2% of 2000
       // Phase 7: a normally-active rule holds the entry for the return
       // window before it's EARNED (see Phase 7's e2e spec for the
-      // hold-release/reversal behavior) — e2e sets the window to 0 days for
+      // hold-release/reversal behavior)  e2e sets the window to 0 days for
       // determinism, so by the time it's read back here it's already earned.
       expect(institutionEntry?.status).toBe('earned');
 

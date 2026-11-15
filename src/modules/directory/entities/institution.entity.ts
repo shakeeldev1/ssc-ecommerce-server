@@ -30,7 +30,7 @@ export class Institution {
   @JoinColumn({ name: 'district_id' })
   district: District;
 
-  /** Null if this school doesn't belong to a chain — Phase 6 routes chain-tier commissions off this. */
+  /** Null if this school doesn't belong to a chain  Phase 6 routes chain-tier commissions off this. */
   @Index()
   @Column({ type: 'uuid', name: 'school_chain_id', nullable: true })
   schoolChainId: string | null;

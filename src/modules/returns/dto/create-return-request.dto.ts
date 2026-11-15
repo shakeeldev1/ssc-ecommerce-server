@@ -21,12 +21,12 @@ export class CreateReturnRequestDto {
   @MinLength(3)
   reason: string;
 
-  @ApiPropertyOptional({ description: 'Required for EXCHANGE — the order line being swapped' })
+  @ApiPropertyOptional({ description: 'Required for EXCHANGE  the order line being swapped' })
   @IsOptional()
   @IsUUID()
   orderItemId?: string;
 
-  @ApiPropertyOptional({ description: 'Required for EXCHANGE — the variant wanted instead' })
+  @ApiPropertyOptional({ description: 'Required for EXCHANGE  the variant wanted instead' })
   @IsOptional()
   @IsUUID()
   replacementVariantId?: string;

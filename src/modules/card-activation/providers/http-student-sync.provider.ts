@@ -56,7 +56,7 @@ interface ExternalProfileResponse {
 const REQUEST_TIMEOUT_MS = 15_000;
 
 /**
- * Real integration with the external Student Smart Card system — see
+ * Real integration with the external Student Smart Card system  see
  * EXTERNAL_INTEGRATION_SPEC.md. `baseUrl` must already include that
  * system's own "/api/v1" prefix (e.g. https://api.studentsmartcardpk.com/api/v1).
  *
@@ -219,7 +219,7 @@ export class HttpStudentSyncProvider implements StudentSyncProvider {
 
   /**
    * A 404 from Nest's router ("Cannot POST ...") means the integration
-   * route doesn't exist on that deployment yet — distinct from a 404
+   * route doesn't exist on that deployment yet  distinct from a 404
    * "Card not found" returned by the route itself.
    */
   private async isMissingRoute(response: Response): Promise<boolean> {

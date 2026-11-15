@@ -43,7 +43,7 @@ export const validationSchema = Joi.object({
       then: Joi.boolean().valid(false).default(false),
     }),
 
-  // Left optional until the client supplies real credentials — MediaService
+  // Left optional until the client supplies real credentials  MediaService
   // fails with a clear error only when an upload is actually attempted.
   CLOUDINARY_CLOUD_NAME: Joi.string().allow('').default(''),
   CLOUDINARY_API_KEY: Joi.string().allow('').default(''),
@@ -55,7 +55,7 @@ export const validationSchema = Joi.object({
   SEED_SUPER_ADMIN_PASSWORD: Joi.string().allow('').default(''),
 
   // External Student Smart Card system (see EXTERNAL_INTEGRATION_SPEC.md).
-  // Left optional until it's deployed — card-activation.module.ts falls
+  // Left optional until it's deployed  card-activation.module.ts falls
   // back to MockStudentSyncProvider whenever either is blank.
   EXTERNAL_STUDENT_SYSTEM_BASE_URL: Joi.string().allow('').default(''),
   EXTERNAL_STUDENT_SYSTEM_API_KEY: Joi.string().allow('').default(''),

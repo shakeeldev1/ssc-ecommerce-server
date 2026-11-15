@@ -21,7 +21,7 @@ interface HistoryRow {
 
 const PASSWORD = 'P@ssw0rd123';
 
-describe('Phase 11 — Product approval workflow (e2e)', () => {
+describe('Phase 11  Product approval workflow (e2e)', () => {
   let adminToken: string;
   let categoryId: string;
 

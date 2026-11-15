@@ -16,7 +16,7 @@ export class ProductApproval1789700000000 implements MigrationInterface {
       `ALTER TABLE "products" ADD "approval_status" "public"."products_approval_status_enum" NOT NULL DEFAULT 'pending'`,
     );
     await queryRunner.query(`ALTER TABLE "products" ADD "rejection_reason" text`);
-    // Everything that already exists was live before moderation — keep it visible.
+    // Everything that already exists was live before moderation  keep it visible.
     await queryRunner.query(`UPDATE "products" SET "approval_status" = 'approved'`);
     await queryRunner.query(
       `CREATE INDEX "IDX_products_approval_status" ON "products" ("approval_status")`,

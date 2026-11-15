@@ -4,7 +4,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * Stores the full set of cardholder details synced from the issuer
  * (studentsmartcardpk.com), so the SSC smart card can render the physical card
  * face identically to the issuing system (father/guardian/nominee, CNIC/B-Form,
- * contact, address, issuing-institution contact). All nullable — school-only
+ * contact, address, issuing-institution contact). All nullable  school-only
  * fields are null for individuals and vice-versa, and older synced profiles
  * simply have no value until the next card refresh.
  */

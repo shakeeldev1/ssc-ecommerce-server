@@ -99,7 +99,7 @@ export class Order {
   })
   cardDiscountPercent: number | null;
 
-  /** 'student' | 'individual' — which card rate applied, if any. */
+  /** 'student' | 'individual'  which card rate applied, if any. */
   @Column({ type: 'varchar', length: 16, name: 'card_holder_type', nullable: true })
   cardHolderType: string | null;
 

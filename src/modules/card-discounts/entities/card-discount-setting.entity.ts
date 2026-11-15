@@ -17,7 +17,7 @@ const decimalTransformer = {
 
 /**
  * Admin-managed automatic discount for verified Smart Card holders, one row
- * per holder type — school-linked students and individuals get separate
+ * per holder type  school-linked students and individuals get separate
  * rates. Applied at checkout to products flagged isStudentDiscountEligible
  * ("card-discount eligible"), only while the holder's card is active.
  */

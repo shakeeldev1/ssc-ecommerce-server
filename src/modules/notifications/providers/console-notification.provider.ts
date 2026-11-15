@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { NotificationMessage } from '@/modules/notifications/interfaces/notification-message.interface';
 import { NotificationProvider } from '@/modules/notifications/interfaces/notification-provider.interface';
 
-/** Mock provider — logs the message instead of sending it, until a real gateway is wired. */
+/** Mock provider  logs the message instead of sending it, until a real gateway is wired. */
 @Injectable()
 export class ConsoleNotificationProvider implements NotificationProvider {
   private readonly logger = new Logger(ConsoleNotificationProvider.name);

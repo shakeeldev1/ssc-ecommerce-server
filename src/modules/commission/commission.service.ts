@@ -41,7 +41,7 @@ export class CommissionService {
    * Walks the school hierarchy (institution -> chain -> district -> region ->
    * head office) for the buyer, plus an independent campaign/affiliate-code
    * lane, creating one CommissionEntry per tier that has a matching rule.
-   * Called once, right when an order is finalized — reversal on cancel/
+   * Called once, right when an order is finalized  reversal on cancel/
    * return is Phase 7's job, not this one.
    */
   async computeForOrder(
@@ -190,7 +190,7 @@ export class CommissionService {
     if (rule.status === CommissionRuleStatus.ZEROED) {
       status = CommissionEntryStatus.ZEROED;
     } else if (rule.status === CommissionRuleStatus.ON_HOLD) {
-      // Manually held by the rule itself — stays held until an admin changes the rule, no auto-release.
+      // Manually held by the rule itself  stays held until an admin changes the rule, no auto-release.
       status = CommissionEntryStatus.HELD;
     } else {
       // Normal case: held for the return window, then lazily released to EARNED (see releaseElapsedHolds).
@@ -219,7 +219,7 @@ export class CommissionService {
   }
 
   /**
-   * Releases entries whose return-window hold has elapsed back to EARNED —
+   * Releases entries whose return-window hold has elapsed back to EARNED 
    * lazy, checked on read (see CommissionEntriesService), mirroring the
    * stock-reservation/quotation expiry pattern used elsewhere in this app.
    */
@@ -233,7 +233,7 @@ export class CommissionService {
     );
   }
 
-  /** Reverses every not-yet-reversed entry for an order — called when it's cancelled or returned. */
+  /** Reverses every not-yet-reversed entry for an order  called when it's cancelled or returned. */
   async reverseForOrder(orderId: string, manager?: EntityManager): Promise<void> {
     const entries = manager ? manager.getRepository(CommissionEntry) : this.entriesRepository;
     await entries.update(
