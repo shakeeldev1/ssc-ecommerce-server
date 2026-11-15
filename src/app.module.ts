@@ -25,6 +25,7 @@ import { MediaModule } from '@/modules/media/media.module';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { OrdersModule } from '@/modules/orders/orders.module';
 import { OtpModule } from '@/modules/otp/otp.module';
+import { PartnersModule } from '@/modules/partners/partners.module';
 import { ReportsModule } from '@/modules/reports/reports.module';
 import { PricingModule } from '@/modules/pricing/pricing.module';
 import { ReturnsModule } from '@/modules/returns/returns.module';
@@ -67,6 +68,7 @@ import { WishlistModule } from '@/modules/wishlist/wishlist.module';
     CardDiscountsModule,
     InventoryModule,
     VendorsModule,
+    PartnersModule,
     CatalogModule,
     PricingModule,
     WholesaleModule,

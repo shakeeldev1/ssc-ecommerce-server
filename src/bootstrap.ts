@@ -54,6 +54,10 @@ export async function createApp(): Promise<NestExpressApplication> {
     'students/me/card',
     // Public, and each accepted application sends an OTP email to the address it names.
     'vendors/apply',
+    // Public, and each accepted application sends an OTP email to the address it names.
+    'partners/apply',
+    // Lets a partner check whether a card number exists, so it is rate-limited like the other card lookups.
+    'partner/cards/lookup',
   ].map((route) => `/${apiPrefix}/v1/${route}`);
   app.use(
     sensitiveRoutes,

@@ -10,6 +10,8 @@ export enum UserRole {
   WHOLESALE_VENDOR = 'wholesale_vendor',
   WHOLESALE_BUYER = 'wholesale_buyer',
   STUDENT = 'student',
+  /** Shop, mall or restaurant partner, or a manager on a partner's team. */
+  PARTNER = 'partner',
 }
 
 /**

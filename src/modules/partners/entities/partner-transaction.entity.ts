@@ -1,0 +1,140 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
+import { User } from '@/modules/users/entities/user.entity';
+import { Partner } from '@/modules/partners/entities/partner.entity';
+import { PartnerSettlement } from '@/modules/partners/entities/partner-settlement.entity';
+import { PartnerTransactionStatus } from '@/modules/partners/enums/partner-transaction-status.enum';
+import { decimalTransformer } from '@/modules/partners/entities/decimal.transformer';
+
+/**
+ * One sale at a partner. The terms in force at the time are copied onto the row (the
+ * *_snapshot columns), so later changes to a partner's terms never rewrite history.
+ */
+@Entity('partner_transactions')
+@Index('IDX_partner_transactions_partner_id', ['partnerId'])
+@Index('IDX_partner_transactions_status', ['status'])
+@Index('IDX_partner_transactions_created_at', ['createdAt'])
+@Index('IDX_partner_transactions_card_number', ['cardNumber'])
+@Index('IDX_partner_transactions_customer_user_id', ['customerUserId'])
+@Index('IDX_partner_transactions_settlement_id', ['settlementId'])
+export class PartnerTransaction {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Index('UQ_partner_transactions_invoice_number', { unique: true })
+  @Column({ type: 'varchar', length: 32, name: 'invoice_number' })
+  invoiceNumber: string;
+
+  @Column({ type: 'uuid', name: 'partner_id' })
+  partnerId: string;
+
+  @ManyToOne(() => Partner, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'partner_id', foreignKeyConstraintName: 'FK_partner_transactions_partner_id' })
+  partner: Partner;
+
+  @Column({ type: 'uuid', name: 'smart_card_id', nullable: true })
+  smartCardId: string | null;
+
+  @ManyToOne(() => SmartCard, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({
+    name: 'smart_card_id',
+    foreignKeyConstraintName: 'FK_partner_transactions_smart_card_id',
+  })
+  smartCard: SmartCard | null;
+
+  /** Copied from the card at sale time, so the record survives card changes. */
+  @Column({ type: 'varchar', length: 64, name: 'card_number' })
+  cardNumber: string;
+
+  @Column({ type: 'uuid', name: 'customer_user_id', nullable: true })
+  customerUserId: string | null;
+
+  @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({
+    name: 'customer_user_id',
+    foreignKeyConstraintName: 'FK_partner_transactions_customer_user_id',
+  })
+  customer: User | null;
+
+  @Column({ type: 'uuid', name: 'recorded_by_user_id', nullable: true })
+  recordedByUserId: string | null;
+
+  @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({
+    name: 'recorded_by_user_id',
+    foreignKeyConstraintName: 'FK_partner_transactions_recorded_by_user_id',
+  })
+  recordedBy: User | null;
+
+  @Column({
+    type: 'enum',
+    enum: PartnerTransactionStatus,
+    default: PartnerTransactionStatus.COMPLETED,
+  })
+  status: PartnerTransactionStatus;
+
+  @Column({ type: 'numeric', precision: 12, scale: 2, name: 'bill_amount', transformer: decimalTransformer })
+  billAmount: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 5,
+    scale: 2,
+    name: 'discount_percent_snapshot',
+    transformer: decimalTransformer,
+  })
+  discountPercentSnapshot: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'max_discount_amount_snapshot',
+    nullable: true,
+    transformer: decimalTransformer,
+  })
+  maxDiscountAmountSnapshot: number | null;
+
+  @Column({ type: 'numeric', precision: 12, scale: 2, name: 'discount_amount', transformer: decimalTransformer })
+  discountAmount: number;
+
+  @Column({ type: 'numeric', precision: 12, scale: 2, name: 'net_amount', transformer: decimalTransformer })
+  netAmount: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 5,
+    scale: 2,
+    name: 'commission_percent_snapshot',
+    transformer: decimalTransformer,
+  })
+  commissionPercentSnapshot: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'commission_amount',
+    transformer: decimalTransformer,
+  })
+  commissionAmount: number;
+
+  /** Null while the commission is unsettled. Set when it is folded into a settlement. */
+  @Column({ type: 'uuid', name: 'settlement_id', nullable: true })
+  settlementId: string | null;
+
+  @ManyToOne(() => PartnerSettlement, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'settlement_id', foreignKeyConstraintName: 'FK_partner_transactions_settlement_id' })
+  settlement: PartnerSettlement | null;
+
+  @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
+  createdAt: Date;
+}
