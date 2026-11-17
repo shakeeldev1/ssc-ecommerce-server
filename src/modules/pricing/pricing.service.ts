@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { Product } from '@/modules/catalog/entities/product.entity';
+import { isProductPurchasable } from '@/modules/catalog/utils/purchasability.util';
 import { UpsertBuyerPriceDto } from '@/modules/pricing/dto/upsert-buyer-price.dto';
 import { UpsertPriceTierDto } from '@/modules/pricing/dto/upsert-price-tier.dto';
 import { BuyerPrice } from '@/modules/pricing/entities/buyer-price.entity';
@@ -30,6 +31,21 @@ export class PricingService {
       where: { productVariantId },
       order: { minQuantity: 'ASC' },
     });
+  }
+
+  /**
+   * Tier prices shown to shoppers. A variant that is hidden or not purchasable (inactive, product
+   * unapproved or unlisted, vendor not approved) returns no tiers, the same as an unknown variant.
+   */
+  async listPublicTiers(productVariantId: string): Promise<PriceTier[]> {
+    const variant = await this.variantsRepository.findOne({
+      where: { id: productVariantId },
+      relations: { product: { vendor: true } },
+    });
+    if (!variant || !variant.isActive || !isProductPurchasable(variant.product)) {
+      return [];
+    }
+    return this.listTiers(productVariantId);
   }
 
   async upsertTier(

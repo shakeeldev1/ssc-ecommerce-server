@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
+import { isProductPurchasable } from '@/modules/catalog/utils/purchasability.util';
 import { Product } from '@/modules/catalog/entities/product.entity';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import { PaymentMethod } from '@/modules/orders/enums/payment-method.enum';
@@ -41,10 +42,18 @@ export class WholesaleQuotesService {
   ) {}
 
   async createRequest(buyerUserId: string, dto: CreateQuoteRequestDto): Promise<QuoteRequest> {
+    // Same visibility rule as the wholesale cart: a pending, rejected or deactivated product must
+    // not open an RFQ, or the owning vendor would be asked to quote on something not on sale.
     const variant = await this.variantsRepository.findOne({
       where: { id: dto.productVariantId },
+      relations: { product: { vendor: true } },
     });
-    if (!variant || !variant.isWholesaleEligible) {
+    if (
+      !variant ||
+      !variant.isActive ||
+      !variant.isWholesaleEligible ||
+      !isProductPurchasable(variant.product)
+    ) {
       throw new NotFoundException('Wholesale-eligible variant not found');
     }
 

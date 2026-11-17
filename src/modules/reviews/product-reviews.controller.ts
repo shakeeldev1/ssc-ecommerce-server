@@ -6,6 +6,7 @@ import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import { CreateReviewDto } from '@/modules/reviews/dto/create-review.dto';
 import { ProductReview } from '@/modules/reviews/entities/product-review.entity';
 import { ReviewsService } from '@/modules/reviews/reviews.service';
+import { PublicProductReview, toPublicReview } from '@/modules/reviews/utils/public-review.util';
 
 @ApiTags('reviews')
 @Controller('catalog/products/:productId/reviews')
@@ -15,8 +16,9 @@ export class ProductReviewsController {
   @Public()
   @Get()
   @ApiOperation({ summary: 'List approved reviews for a product' })
-  list(@Param('productId', ParseUUIDPipe) productId: string): Promise<ProductReview[]> {
-    return this.reviewsService.listApprovedForProduct(productId);
+  async list(@Param('productId', ParseUUIDPipe) productId: string): Promise<PublicProductReview[]> {
+    const reviews = await this.reviewsService.listApprovedForProduct(productId);
+    return reviews.map(toPublicReview);
   }
 
   @Post()

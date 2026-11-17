@@ -22,7 +22,7 @@ export class PricingController {
   @Get('tiers')
   @ApiOperation({ summary: 'List the wholesale quantity price-breaks for a variant' })
   listTiers(@Param('variantId', ParseUUIDPipe) variantId: string): Promise<PriceTier[]> {
-    return this.pricingService.listTiers(variantId);
+    return this.pricingService.listPublicTiers(variantId);
   }
 
   @Post('tiers')

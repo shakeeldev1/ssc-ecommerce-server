@@ -20,9 +20,20 @@ const errorsFor = (env: Record<string, string>): string[] => {
 
 describe('config validation (production hardening)', () => {
   it('accepts a long, non-placeholder JWT secret in production', () => {
-    expect(errorsFor(baseEnv({ NODE_ENV: 'production' }))).toEqual([]);
+    expect(
+      errorsFor(baseEnv({ NODE_ENV: 'production', CORS_ORIGIN: 'https://shop.example.com' })),
+    ).toEqual([]);
   });
 
+  it('requires an explicit CORS origin in production', () => {
+    expect(errorsFor(baseEnv({ NODE_ENV: 'production' }))).toContain('CORS_ORIGIN');
+  });
+
+  it('rejects localhost as a production CORS origin', () => {
+    expect(
+      errorsFor(baseEnv({ NODE_ENV: 'production', CORS_ORIGIN: 'http://localhost:5173' })),
+    ).toContain('CORS_ORIGIN');
+  });
   it('rejects a refresh secret equal to the access secret', () => {
     const errors = errorsFor(baseEnv({ JWT_REFRESH_SECRET: STRONG_SECRET }));
     expect(errors).toContain('JWT_REFRESH_SECRET');

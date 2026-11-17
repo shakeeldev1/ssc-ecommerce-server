@@ -35,6 +35,8 @@ import {
 import { PaymentMethod } from '@/modules/orders/enums/payment-method.enum';
 import { PaymentStatus } from '@/modules/orders/enums/payment-status.enum';
 import { generateOrderNumber } from '@/modules/orders/utils/generate-order-number.util';
+import { matchesOrderContact } from '@/modules/orders/utils/match-order-contact.util';
+import { TrackedOrderView } from '@/modules/orders/interfaces/tracked-order-view.interface';
 import {
   FULFILLMENT_RANK,
   OrderItemFulfillmentStatus,
@@ -50,6 +52,8 @@ import { ExternalHolderType } from '@/modules/students/enums/external-holder-typ
 import { User } from '@/modules/users/entities/user.entity';
 
 const ORDER_RELATIONS = { items: true, statusHistory: true };
+
+const TRACK_ORDER_NOT_FOUND_MESSAGE = 'No order matches the details you entered';
 
 const roundMoney = (value: number): number => Math.round(value * 100) / 100;
 
@@ -308,7 +312,7 @@ export class OrdersService {
           variantAttributes: item.productVariant.attributes,
           unitPrice: item.productVariant.price,
           quantity: item.quantity,
-          lineTotal: item.productVariant.price * item.quantity,
+          lineTotal: roundMoney(item.productVariant.price * item.quantity),
         }),
       ),
     );
@@ -667,6 +671,48 @@ export class OrdersService {
   /** Admin view of any order, regardless of owner. */
   async getForAdmin(orderId: string): Promise<Order> {
     return this.findOrFail(orderId);
+  }
+
+  /**
+   * Public order tracking. A wrong order number and a wrong contact get the same 404, so the
+   * endpoint cannot be used to discover which orders exist.
+   */
+  async trackOrder(orderNumber: string, contact: string): Promise<TrackedOrderView> {
+    const order = await this.ordersRepository.findOne({
+      where: { orderNumber: orderNumber.trim().toUpperCase() },
+      relations: ORDER_RELATIONS,
+    });
+    const customer = order
+      ? await this.usersRepository.findOne({
+          where: { id: order.userId },
+          select: { email: true },
+        })
+      : null;
+
+    if (
+      !order ||
+      !matchesOrderContact(contact, customer?.email ?? null, order.shippingAddress.phone)
+    ) {
+      throw new NotFoundException(TRACK_ORDER_NOT_FOUND_MESSAGE);
+    }
+
+    const history = [...(order.statusHistory ?? [])].sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    const timeline =
+      history.length > 0
+        ? history.map((entry) => ({ status: entry.status, at: entry.createdAt }))
+        : [{ status: order.status, at: order.updatedAt }];
+
+    return {
+      orderNumber: order.orderNumber,
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      placedAt: order.createdAt,
+      updatedAt: order.updatedAt,
+      itemCount: (order.items ?? []).reduce((sum, item) => sum + item.quantity, 0),
+      timeline,
+    };
   }
 
   async findOrFail(orderId: string): Promise<Order> {

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
 import { Configuration } from '@/config/configuration';
+import { computeCommissionAmount } from '@/modules/commission/utils/commission-amount.util';
 import { Institution } from '@/modules/directory/entities/institution.entity';
 import { StudentProfile } from '@/modules/students/entities/student-profile.entity';
 import { CommissionEntry } from '@/modules/commission/entities/commission-entry.entity';
@@ -13,7 +14,6 @@ import {
 } from '@/modules/commission/enums/commission-scope-type.enum';
 import { CommissionRuleStatus } from '@/modules/commission/enums/commission-rule-status.enum';
 import { CommissionEntryStatus } from '@/modules/commission/enums/commission-entry-status.enum';
-import { CommissionType } from '@/modules/commission/enums/commission-type.enum';
 import { ComputeCommissionInput } from '@/modules/commission/interfaces/compute-commission-input.interface';
 
 interface HierarchyContext {
@@ -183,7 +183,7 @@ export class CommissionService {
     input: ComputeCommissionInput,
     manager?: EntityManager,
   ): Promise<CommissionEntry> {
-    const amount = this.computeAmount(rule, input.totalAmount);
+    const amount = computeCommissionAmount(rule, input.totalAmount);
 
     let status: CommissionEntryStatus;
     let holdUntil: Date | null = null;
@@ -219,7 +219,7 @@ export class CommissionService {
   }
 
   /**
-   * Releases entries whose return-window hold has elapsed back to EARNED 
+   * Releases entries whose return-window hold has elapsed back to EARNED
    * lazy, checked on read (see CommissionEntriesService), mirroring the
    * stock-reservation/quotation expiry pattern used elsewhere in this app.
    */
@@ -240,21 +240,5 @@ export class CommissionService {
       { orderId, status: In([CommissionEntryStatus.HELD, CommissionEntryStatus.EARNED]) },
       { status: CommissionEntryStatus.REVERSED, holdUntil: null },
     );
-  }
-
-  private computeAmount(rule: CommissionRule, baseAmount: number): number {
-    if (rule.status === CommissionRuleStatus.ZEROED) {
-      return 0;
-    }
-
-    let amount =
-      rule.type === CommissionType.PERCENTAGE ? (baseAmount * rule.value) / 100 : rule.value;
-    if (rule.maxAmount !== null) {
-      amount = Math.min(amount, rule.maxAmount);
-    }
-    if (rule.minAmount !== null) {
-      amount = Math.max(amount, rule.minAmount);
-    }
-    return amount;
   }
 }

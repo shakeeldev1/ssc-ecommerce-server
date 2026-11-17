@@ -4,6 +4,7 @@ import { EntityManager, Repository } from 'typeorm';
 import { CartItem } from '@/modules/cart/entities/cart-item.entity';
 import { CartSummary } from '@/modules/cart/interfaces/cart-summary.interface';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
+import { roundMoney } from '@/common/utils/money.util';
 import { isProductPurchasable } from '@/modules/catalog/utils/purchasability.util';
 
 // Images are needed for the cart thumbnails; without them the client crashes on `product.images`.
@@ -35,9 +36,9 @@ export class CartService {
       order: { createdAt: 'ASC' },
     });
 
-    const subtotal = items.reduce(
-      (sum, item) => sum + item.productVariant.price * item.quantity,
-      0,
+    // Rounded once at the end: summing float line totals first leaves drift such as 0.30000000000000004.
+    const subtotal = roundMoney(
+      items.reduce((sum, item) => sum + item.productVariant.price * item.quantity, 0),
     );
     const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
 

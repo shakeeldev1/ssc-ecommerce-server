@@ -1,3 +1,6 @@
+import { Public } from '@/modules/auth/decorators/public.decorator';
+import { TrackOrderDto } from '@/modules/orders/dto/track-order.dto';
+import { TrackedOrderView } from '@/modules/orders/interfaces/tracked-order-view.interface';
 import { RequirePermission } from '@/modules/auth/decorators/require-permission.decorator';
 import { Permission } from '@/modules/team/enums/permission.enum';
 import {
@@ -6,6 +9,8 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -94,6 +99,18 @@ export class OrdersController {
     @Body() dto: UpdateItemFulfillmentDto,
   ): Promise<OrderItem> {
     return this.ordersService.updateItemFulfillment(user.id, orderId, itemId, dto.status);
+  }
+
+  @Public()
+  @Post('track')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Track an order by order number and the email or phone used at checkout',
+    description:
+      'Rate limited per IP. Returns the same 404 whether the order is unknown or the contact does not match.',
+  })
+  trackOrder(@Body() dto: TrackOrderDto): Promise<TrackedOrderView> {
+    return this.ordersService.trackOrder(dto.orderNumber, dto.contact);
   }
 
   @Get(':id')

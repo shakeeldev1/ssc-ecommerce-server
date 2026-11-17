@@ -10,7 +10,8 @@ import { CreateCouponDto } from '@/modules/coupons/dto/create-coupon.dto';
 import { UpdateCouponDto } from '@/modules/coupons/dto/update-coupon.dto';
 import { ValidateCouponDto } from '@/modules/coupons/dto/validate-coupon.dto';
 import { Coupon } from '@/modules/coupons/entities/coupon.entity';
-import { CouponEvaluation } from '@/modules/coupons/interfaces/coupon-evaluation.interface';
+import { CouponPreview } from '@/modules/coupons/interfaces/coupon-preview.interface';
+import { toCouponPreview } from '@/modules/coupons/utils/to-coupon-preview.util';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 
 @ApiTags('coupons')
@@ -49,7 +50,7 @@ export class CouponsController {
   async validate(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: ValidateCouponDto,
-  ): Promise<CouponEvaluation> {
+  ): Promise<CouponPreview> {
     const cart = await this.cartService.getSummary(user.id);
     // Mirror checkout: the coupon applies after the automatic card discount.
     const cardDiscount = await this.cardDiscountsService.computeForUser(
@@ -60,13 +61,14 @@ export class CouponsController {
         isEligible: item.productVariant.product?.isStudentDiscountEligible ?? false,
       })),
     );
-    return this.couponsService.evaluate(
+    const evaluation = await this.couponsService.evaluate(
       dto.code,
       user.id,
       Math.max(0, cart.subtotal - cardDiscount.discountAmount),
-      // "Student-only" coupons need a real, active school-linked card 
+      // "Student-only" coupons need a real, active school-linked card
       // individual card holders share the STUDENT role but aren't students.
       await this.cardDiscountsService.isVerifiedSchoolStudent(user.id),
     );
+    return toCouponPreview(evaluation);
   }
 }
