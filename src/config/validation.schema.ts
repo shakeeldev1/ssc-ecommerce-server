@@ -15,7 +15,14 @@ export const validationSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'test', 'production').default('development'),
   PORT: Joi.number().port().default(3000),
   API_PREFIX: Joi.string().default('api'),
-  CORS_ORIGIN: Joi.string().default('http://localhost:5173'),
+  // Production must name its real front-end origins explicitly; it never falls back to localhost.
+  CORS_ORIGIN: Joi.string().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string()
+      .pattern(/^(?!.*localhost)/, { name: 'no localhost' })
+      .required(),
+    otherwise: Joi.string().default('http://localhost:5173'),
+  }),
 
   DB_HOST: Joi.string().required(),
   DB_PORT: Joi.number().port().default(5432),

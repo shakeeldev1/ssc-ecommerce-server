@@ -1,3 +1,4 @@
+import { toStorefrontProduct } from '@/modules/catalog/utils/storefront-product.util';
 import { RequirePermission } from '@/modules/auth/decorators/require-permission.decorator';
 import { Permission } from '@/modules/team/enums/permission.enum';
 import {
@@ -52,8 +53,9 @@ export class ProductsController {
   @Public()
   @Get()
   @ApiOperation({ summary: 'Browse products (paginated, filterable)' })
-  list(@Query() query: ListProductsQueryDto): Promise<PaginatedResult<Product>> {
-    return this.productsService.list(query);
+  async list(@Query() query: ListProductsQueryDto): Promise<PaginatedResult<Product>> {
+    const page = await this.productsService.list(query);
+    return { ...page, items: page.items.map(toStorefrontProduct) };
   }
 
   @Get('mine')
@@ -88,8 +90,8 @@ export class ProductsController {
   @Public()
   @Get(':id')
   @ApiOperation({ summary: 'Get a product with its variants and images' })
-  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Product> {
-    return this.productsService.findPublicOrFail(id);
+  async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Product> {
+    return toStorefrontProduct(await this.productsService.findPublicOrFail(id));
   }
 
   @ApiBearerAuth()
@@ -154,7 +156,13 @@ export class ProductsController {
     @Param('variantId', ParseUUIDPipe) variantId: string,
     @Body() dto: SetVariantStockDto,
   ): Promise<Inventory> {
-    return this.productsService.setVariantStock(productId, variantId, dto.quantity, user, dto.reason);
+    return this.productsService.setVariantStock(
+      productId,
+      variantId,
+      dto.quantity,
+      user,
+      dto.reason,
+    );
   }
 
   @ApiBearerAuth()

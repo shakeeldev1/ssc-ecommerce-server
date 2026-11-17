@@ -58,6 +58,10 @@ export async function createApp(): Promise<NestExpressApplication> {
     'partners/apply',
     // Lets a partner check whether a card number exists, so it is rate-limited like the other card lookups.
     'partner/cards/lookup',
+    // Public lookup keyed by order number plus a contact detail: rate-limited against guessing.
+    'orders/track',
+    // Public contact form: rate-limited against spam.
+    'contact',
   ].map((route) => `/${apiPrefix}/v1/${route}`);
   app.use(
     sensitiveRoutes,
