@@ -13,6 +13,7 @@ import type { ProductChanges } from '@/modules/catalog/utils/product-change-requ
 
 /** An admin's proposed changes to a vendor product, waiting for the vendor's decision. */
 @Entity('product_change_requests')
+@Index('IDX_product_change_requests_product_id', ['productId'])
 // At most one pending request per product: the database enforces it even under concurrent requests.
 @Index('UQ_product_change_requests_one_pending', ['productId'], {
   unique: true,
@@ -26,7 +27,7 @@ export class ProductChangeRequest {
   productId: string;
 
   @ManyToOne(() => Product, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'product_id' })
+  @JoinColumn({ name: 'product_id', foreignKeyConstraintName: 'FK_product_change_requests_product' })
   product: Product;
 
   /** The admin who asked for the change. Null if that account was removed later. */

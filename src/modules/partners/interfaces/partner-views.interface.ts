@@ -68,6 +68,17 @@ export interface PartnerAdminDetailView extends PartnerAdminView {
   openSettlementCount: number;
 }
 
+/** An offer a student can use now, as shown in the public directory. */
+export interface DirectoryOfferView {
+  name: string;
+  discountType: 'percent' | 'fixed';
+  value: number;
+  maxDiscountAmount: number | null;
+  minBillAmount: number;
+  branchName: string | null;
+  validTo: Date | null;
+}
+
 /** Public directory entry. Carries no commission and no owner details. */
 export interface PartnerDirectoryItem {
   id: string;
@@ -78,6 +89,8 @@ export interface PartnerDirectoryItem {
   maxDiscountAmount: number | null;
   description: string | null;
   publicPhone: string;
+  /** Active offers inside their dates, best first. */
+  offers: DirectoryOfferView[];
 }
 
 /** Card details a partner may see. No QR token, no CNIC, no holder type or profile. */

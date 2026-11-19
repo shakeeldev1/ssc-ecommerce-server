@@ -21,6 +21,11 @@ import { PartnerOffer } from '@/modules/partners/entities/partner-offer.entity';
  * *_snapshot columns), so later changes to a partner's terms never rewrite history.
  */
 @Entity('partner_transactions')
+// One sale per idempotency key at a partner, so a retried confirm cannot record twice.
+@Index('UQ_partner_transactions_partner_idempotency', ['partnerId', 'idempotencyKey'], {
+  unique: true,
+  where: '"idempotency_key" IS NOT NULL',
+})
 @Index('IDX_partner_transactions_partner_id', ['partnerId'])
 @Index('IDX_partner_transactions_status', ['status'])
 @Index('IDX_partner_transactions_created_at', ['createdAt'])
@@ -169,7 +174,7 @@ export class PartnerTransaction {
   branchId: string | null;
 
   @ManyToOne(() => PartnerBranch, { onDelete: 'SET NULL', nullable: true })
-  @JoinColumn({ name: 'branch_id' })
+  @JoinColumn({ name: 'branch_id', foreignKeyConstraintName: 'FK_partner_transactions_branch_id' })
   branch: PartnerBranch | null;
 
   /** The offer applied. Null for sales recorded before offers existed. */
@@ -177,7 +182,7 @@ export class PartnerTransaction {
   offerId: string | null;
 
   @ManyToOne(() => PartnerOffer, { onDelete: 'SET NULL', nullable: true })
-  @JoinColumn({ name: 'offer_id' })
+  @JoinColumn({ name: 'offer_id', foreignKeyConstraintName: 'FK_partner_transactions_offer_id' })
   offer: PartnerOffer | null;
 
   /** Copied from the offer at the time of sale, so later edits never rewrite history. */

@@ -21,7 +21,7 @@ export class PartnerBranch {
   partnerId: string;
 
   @ManyToOne(() => Partner, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'partner_id' })
+  @JoinColumn({ name: 'partner_id', foreignKeyConstraintName: 'FK_partner_branches_partner_id' })
   partner: Partner;
 
   @Column({ type: 'varchar', length: 160 })

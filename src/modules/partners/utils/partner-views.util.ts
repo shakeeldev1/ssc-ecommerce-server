@@ -50,7 +50,7 @@ export const toPartnerAdminView = (partner: Partner): PartnerAdminView => ({
 });
 
 /** Public directory projection. Built from explicit fields so nothing sensitive leaks through. */
-export const toPartnerDirectoryItem = (partner: Partner): PartnerDirectoryItem => ({
+export const toPartnerDirectoryItem = (partner: Partner): Omit<PartnerDirectoryItem, 'offers'> => ({
   id: partner.id,
   businessName: partner.businessName,
   businessType: partner.businessType,

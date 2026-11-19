@@ -28,6 +28,7 @@ import { PartnerMember } from '@/modules/partners/entities/partner-member.entity
 import { PartnerOffer } from '@/modules/partners/entities/partner-offer.entity';
 import { PartnerOfferDiscountType } from '@/modules/partners/enums/partner-offer-discount-type.enum';
 import { PartnerOfferStatus } from '@/modules/partners/enums/partner-offer-status.enum';
+import type { DirectoryOfferView } from '@/modules/partners/interfaces/partner-views.interface';
 import { Partner } from '@/modules/partners/entities/partner.entity';
 import { PartnerMemberRole } from '@/modules/partners/enums/partner-member-role.enum';
 import { PaymentFrequency } from '@/modules/partners/enums/payment-frequency.enum';
@@ -512,7 +513,45 @@ export class PartnersService {
       .take(limit)
       .getManyAndCount();
 
-    return { items: items.map(toPartnerDirectoryItem), total, page, limit };
+    const offersByPartner = await this.currentOffersFor(items.map((partner) => partner.id));
+    return {
+      items: items.map((partner) => ({
+        ...toPartnerDirectoryItem(partner),
+        offers: offersByPartner.get(partner.id) ?? [],
+      })),
+      total,
+      page,
+      limit,
+    };
+  }
+
+  /** Offers a student can use right now, per partner. Paused offers and offers outside their dates are left out. */
+  private async currentOffersFor(partnerIds: string[]): Promise<Map<string, DirectoryOfferView[]>> {
+    const byPartner = new Map<string, DirectoryOfferView[]>();
+    if (partnerIds.length === 0) return byPartner;
+
+    const now = new Date();
+    const offers = await this.offersRepository.find({
+      where: { partnerId: In(partnerIds), status: PartnerOfferStatus.ACTIVE },
+      relations: { branch: true },
+      order: { priority: 'DESC', value: 'DESC' },
+    });
+    for (const offer of offers) {
+      if (offer.validFrom && now < offer.validFrom) continue;
+      if (offer.validTo && now > offer.validTo) continue;
+      const list = byPartner.get(offer.partnerId) ?? [];
+      list.push({
+        name: offer.name,
+        discountType: offer.discountType,
+        value: offer.value,
+        maxDiscountAmount: offer.maxDiscountAmount,
+        minBillAmount: offer.minBillAmount,
+        branchName: offer.branch?.name ?? null,
+        validTo: offer.validTo,
+      });
+      byPartner.set(offer.partnerId, list);
+    }
+    return byPartner;
   }
 
   // ---------------------------------------------------------------------------------------------

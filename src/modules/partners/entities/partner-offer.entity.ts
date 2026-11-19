@@ -25,7 +25,7 @@ export class PartnerOffer {
   partnerId: string;
 
   @ManyToOne(() => Partner, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'partner_id' })
+  @JoinColumn({ name: 'partner_id', foreignKeyConstraintName: 'FK_partner_offers_partner_id' })
   partner: Partner;
 
   /** Null means the offer applies at every branch. */
@@ -33,7 +33,7 @@ export class PartnerOffer {
   branchId: string | null;
 
   @ManyToOne(() => PartnerBranch, { onDelete: 'CASCADE', nullable: true })
-  @JoinColumn({ name: 'branch_id' })
+  @JoinColumn({ name: 'branch_id', foreignKeyConstraintName: 'FK_partner_offers_branch_id' })
   branch: PartnerBranch | null;
 
   @Column({ type: 'varchar', length: 120 })

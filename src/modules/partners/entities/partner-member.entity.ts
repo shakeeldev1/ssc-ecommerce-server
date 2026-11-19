@@ -45,6 +45,6 @@ export class PartnerMember {
   branchId: string | null;
 
   @ManyToOne(() => PartnerBranch, { onDelete: 'SET NULL', nullable: true })
-  @JoinColumn({ name: 'branch_id' })
+  @JoinColumn({ name: 'branch_id', foreignKeyConstraintName: 'FK_partner_members_branch_id' })
   branch: PartnerBranch | null;
 }
