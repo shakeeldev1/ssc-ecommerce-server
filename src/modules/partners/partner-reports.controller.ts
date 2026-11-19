@@ -6,6 +6,7 @@ import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import { PartnerReportSummary, PartnerReportsService } from '@/modules/partners/services/partner-reports.service';
 import { PartnerSalesCsvService } from '@/modules/partners/services/partner-sales-csv.service';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
+import { RawResponse } from '@/common/decorators/raw-response.decorator';
 
 /** Partner sales reports: branch and offer totals, and a CSV export. */
 @ApiTags('partner-reports')
@@ -31,6 +32,7 @@ export class PartnerReportsController {
   }
 
   @Get('transactions.csv')
+  @RawResponse()
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="partner-sales.csv"')
   @ApiQuery({ name: 'from', required: false, example: '2026-11-01' })

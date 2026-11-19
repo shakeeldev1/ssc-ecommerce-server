@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
 import { ReportsService } from '@/modules/reports/reports.service';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
+import { RawResponse } from '@/common/decorators/raw-response.decorator';
 
 @ApiTags('reports')
 @ApiBearerAuth()
@@ -12,6 +13,7 @@ export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
   @Get('orders.csv')
+  @RawResponse()
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="orders.csv"')
   @ApiOperation({ summary: 'Export all orders as CSV' })
@@ -20,6 +22,7 @@ export class ReportsController {
   }
 
   @Get('users.csv')
+  @RawResponse()
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="users.csv"')
   @ApiOperation({ summary: 'Export all users as CSV' })
@@ -28,6 +31,7 @@ export class ReportsController {
   }
 
   @Get('vendors.csv')
+  @RawResponse()
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="vendors.csv"')
   @ApiOperation({ summary: 'Export all vendors as CSV' })
@@ -36,6 +40,7 @@ export class ReportsController {
   }
 
   @Get('commission-entries.csv')
+  @RawResponse()
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="commission-entries.csv"')
   @ApiOperation({ summary: 'Export the commission ledger as CSV' })
@@ -44,6 +49,7 @@ export class ReportsController {
   }
 
   @Get('settlements.csv')
+  @RawResponse()
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="settlements.csv"')
   @ApiOperation({ summary: 'Export settlement statements as CSV' })
@@ -52,6 +58,7 @@ export class ReportsController {
   }
 
   @Get('low-stock.csv')
+  @RawResponse()
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="low-stock.csv"')
   @ApiOperation({ summary: 'Export the low-stock report as CSV' })
