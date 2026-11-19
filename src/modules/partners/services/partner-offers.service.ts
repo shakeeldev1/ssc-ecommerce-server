@@ -110,6 +110,16 @@ export class PartnerOffersService {
     return offers.map(toOfferView);
   }
 
+  /** Admin: every offer of one partner, for the partner's admin page. */
+  async listOffersForPartner(partnerId: string): Promise<PartnerOfferView[]> {
+    const offers = await this.offersRepository.find({
+      where: { partnerId },
+      relations: { branch: true },
+      order: { priority: 'DESC', createdAt: 'DESC' },
+    });
+    return offers.map(toOfferView);
+  }
+
   async createOffer(userId: string, dto: CreatePartnerOfferDto): Promise<PartnerOfferView> {
     const { partner } = await this.ownerMembership(userId);
     const terms = mergeTerms(undefined, dto);

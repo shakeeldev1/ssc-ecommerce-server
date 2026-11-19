@@ -23,6 +23,9 @@ import {
 import { PartnerOffersService } from '@/modules/partners/services/partner-offers.service';
 import { PartnerRedemptionsController } from '@/modules/partners/partner-redemptions.controller';
 import { PartnerRedemptionsService } from '@/modules/partners/services/partner-redemptions.service';
+import { PartnerReportsController } from '@/modules/partners/partner-reports.controller';
+import { PartnerReportsService } from '@/modules/partners/services/partner-reports.service';
+import { PartnerSalesCsvService } from '@/modules/partners/services/partner-sales-csv.service';
 import { PartnerController } from '@/modules/partners/partner.controller';
 import { PartnersPublicController } from '@/modules/partners/partners-public.controller';
 import { PartnerLedgerService } from '@/modules/partners/services/partner-ledger.service';
@@ -56,6 +59,7 @@ import { PartnersService } from '@/modules/partners/services/partners.service';
     PartnerOffersController,
     AdminPartnerOffersController,
     PartnerRedemptionsController,
+    PartnerReportsController,
   ],
   providers: [
     PartnersService,
@@ -65,6 +69,8 @@ import { PartnersService } from '@/modules/partners/services/partners.service';
     PartnerTeamService,
     PartnerOffersService,
     PartnerRedemptionsService,
+    PartnerReportsService,
+    PartnerSalesCsvService,
   ],
   exports: [PartnersService],
 })

@@ -104,6 +104,12 @@ export class AdminPartnerOffersController {
     private readonly redemptions: PartnerRedemptionsService,
   ) {}
 
+  @Get(':partnerId/offers')
+  @ApiOperation({ summary: 'Every offer of one partner' })
+  listOffers(@Param('partnerId', ParseUUIDPipe) partnerId: string): Promise<PartnerOfferView[]> {
+    return this.offers.listOffersForPartner(partnerId);
+  }
+
   @Patch(':partnerId/offers/:offerId/status')
   @ApiOperation({ summary: 'Pause or resume a partner offer' })
   setStatus(
