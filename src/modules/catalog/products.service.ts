@@ -1,4 +1,5 @@
 import { hasPermission, isStoreManager } from '@/modules/auth/access/permissions';
+import { canEditDirectly } from '@/modules/catalog/utils/product-change-request.util';
 import { Permission } from '@/modules/team/enums/permission.enum';
 import {
   BadRequestException,
@@ -9,7 +10,15 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, FindOptionsWhere, ILike, Repository } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  FindOptionsWhere,
+  ILike,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { escapeLike } from '@/common/utils/escape-like.util';
 import { slugify } from '@/common/utils/slug.util';
@@ -23,7 +32,11 @@ import {
 } from '@/modules/catalog/utils/reapproval.util';
 import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-variant.dto';
 import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
-import { ListProductsQueryDto, SortOption } from '@/modules/catalog/dto/list-products-query.dto';
+import {
+  ListProductsQueryDto,
+  ProductOwnership,
+  SortOption,
+} from '@/modules/catalog/dto/list-products-query.dto';
 import { UpdateProductVariantDto } from '@/modules/catalog/dto/update-product-variant.dto';
 import { UpdateProductDto } from '@/modules/catalog/dto/update-product.dto';
 import { ProductImage } from '@/modules/catalog/entities/product-image.entity';
@@ -90,6 +103,7 @@ export class ProductsService {
   async update(id: string, dto: UpdateProductDto, actor: AuthenticatedUser): Promise<Product> {
     const product = await this.findOrFail(id);
     await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
 
     await this.dataSource.transaction(async (em) => {
       await em.getRepository(Product).update(id, {
@@ -206,6 +220,8 @@ export class ProductsService {
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.brandId) where.brandId = query.brandId;
     if (query.vendorId) where.vendorId = query.vendorId;
+    if (query.ownership === ProductOwnership.PLATFORM) where.vendorId = IsNull();
+    if (query.ownership === ProductOwnership.VENDOR) where.vendorId = Not(IsNull());
     if (query.isStudentDiscountEligible !== undefined) {
       where.isStudentDiscountEligible = query.isStudentDiscountEligible;
     }
@@ -216,7 +232,8 @@ export class ProductsService {
 
     const [items, total] = await this.productsRepository.findAndCount({
       where,
-      relations: PRODUCT_RELATIONS,
+      // The vendor name lets the admin list show who owns each product.
+      relations: { ...PRODUCT_RELATIONS, vendor: true },
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
@@ -342,6 +359,7 @@ export class ProductsService {
   ): Promise<Inventory> {
     const product = await this.findOrFail(productId);
     await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
 
     const variant = await this.variantsRepository.findOne({ where: { id: variantId, productId } });
     if (!variant) {
@@ -496,6 +514,7 @@ export class ProductsService {
   ): Promise<ProductVariant> {
     const product = await this.findOrFail(productId);
     await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
 
     const variant = await this.variantsRepository.save(
       this.variantsRepository.create({
@@ -521,6 +540,7 @@ export class ProductsService {
   ): Promise<ProductVariant> {
     const product = await this.findOrFail(productId);
     await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
 
     const variant = await this.findVariantOrFail(productId, variantId);
     const threshold = this.configService.get('catalog', {
@@ -563,6 +583,7 @@ export class ProductsService {
   ): Promise<ProductImage> {
     const product = await this.findOrFail(productId);
     await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
 
     const uploaded = await this.mediaService.uploadImage(fileBuffer, 'product-images');
     const existingCount = await this.imagesRepository.count({ where: { productId } });
@@ -584,6 +605,7 @@ export class ProductsService {
   async removeImage(productId: string, imageId: string, actor: AuthenticatedUser): Promise<void> {
     const product = await this.findOrFail(productId);
     await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
 
     const image = await this.imagesRepository.findOne({ where: { id: imageId } });
     if (!image || image.productId !== productId) {
@@ -629,6 +651,18 @@ export class ProductsService {
     const ownVendorId = await this.vendorsService.getApprovedVendorIdForUser(actor.id);
     if (product.vendorId !== ownVendorId) {
       throw new ForbiddenException('You do not have permission to manage this product');
+    }
+  }
+
+  /**
+   * Admins change vendor products only through a change request the vendor accepts. Applies to
+   * every direct edit: details, variants, stock and images.
+   */
+  private assertDirectEditAllowed(product: Product, actor: AuthenticatedUser): void {
+    if (!canEditDirectly(product.vendorId, isStoreManager(actor))) {
+      throw new ForbiddenException(
+        'This product belongs to a vendor. Send a change request, and the vendor will accept or reject it.',
+      );
     }
   }
 }

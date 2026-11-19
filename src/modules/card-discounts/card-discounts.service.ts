@@ -18,6 +18,13 @@ import {
   DiscountCampaignAudience,
 } from '@/modules/card-discounts/entities/discount-campaign.entity';
 import { DiscountCampaignUsage } from '@/modules/card-discounts/entities/discount-campaign-usage.entity';
+import {
+  canonicalizeDistricts,
+  canonicalizeProvinces,
+  matchingDistricts,
+  matchingProvinces,
+  type AreaLevel,
+} from '@/modules/card-discounts/area-names';
 import { CardDiscountType } from '@/modules/card-discounts/enums/card-discount-type.enum';
 import { DiscountCampaignStatus } from '@/modules/card-discounts/enums/discount-campaign-status.enum';
 import {
@@ -573,13 +580,47 @@ export class CardDiscountsService {
     return fields;
   }
 
+  /** Admin: area names for the offer's audience picker. Provinces and districts come from the geography tree; cities and schools from holder records. */
+  async searchAreas(level: AreaLevel, query: string, provinces: string[]): Promise<string[]> {
+    if (level === 'province') return matchingProvinces(query);
+    if (level === 'district') return matchingDistricts(query, provinces);
+
+    const term = query.trim().toLowerCase();
+    if (term.length === 0) return [];
+    const column = level === 'city' ? 'profile.externalCity' : 'profile.externalInstitutionName';
+    const rows = await this.profilesRepository
+      .createQueryBuilder('profile')
+      .select(column, 'name')
+      .distinct(true)
+      .where(`${column} IS NOT NULL`)
+      .andWhere(`LOWER(${column}) LIKE :term`, { term: `%${term}%` })
+      .orderBy('name', 'ASC')
+      .limit(25)
+      .getRawMany<{ name: string }>();
+    return rows.map((row) => row.name);
+  }
+
   private cleanAudience(audience: DiscountCampaignAudience): DiscountCampaignAudience {
     const trimmed = (list?: string[]) =>
       list ? list.map((entry) => entry.trim()).filter((entry) => entry.length > 0) : undefined;
+
+    const provinces = canonicalizeProvinces(audience.provinces ?? []);
+    if (provinces.unknown.length > 0) {
+      throw new BadRequestException(
+        `Unknown province: ${provinces.unknown.join(', ')}. Pick provinces from the list.`,
+      );
+    }
+    const districts = canonicalizeDistricts(audience.districts ?? [], provinces.names);
+    if (districts.unknown.length > 0) {
+      throw new BadRequestException(
+        `Unknown district for the selected provinces: ${districts.unknown.join(', ')}. Pick districts from the list.`,
+      );
+    }
+
     return {
       holderTypes: audience.holderTypes?.length ? audience.holderTypes : undefined,
-      provinces: trimmed(audience.provinces),
-      districts: trimmed(audience.districts),
+      provinces: audience.provinces ? provinces.names : undefined,
+      districts: audience.districts ? districts.names : undefined,
       cities: trimmed(audience.cities),
       schools: trimmed(audience.schools),
       holderIds: trimmed(audience.holderIds),

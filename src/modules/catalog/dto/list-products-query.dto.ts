@@ -10,7 +10,21 @@ export enum SortOption {
   RATING = 'rating',
 }
 
+/** Who owns the product: the store itself, or a vendor. */
+export enum ProductOwnership {
+  PLATFORM = 'platform',
+  VENDOR = 'vendor',
+}
+
 export class ListProductsQueryDto {
+  @ApiPropertyOptional({
+    enum: ProductOwnership,
+    description: 'platform = products the store owns; vendor = products from any vendor',
+  })
+  @IsOptional()
+  @IsEnum(ProductOwnership)
+  ownership?: ProductOwnership;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()

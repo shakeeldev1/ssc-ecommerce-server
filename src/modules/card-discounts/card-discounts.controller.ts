@@ -23,6 +23,7 @@ import {
   UpdateDiscountCampaignDto,
 } from '@/modules/card-discounts/dto/discount-campaign.dto';
 import { DiscountCampaign } from '@/modules/card-discounts/entities/discount-campaign.entity';
+import { isAreaLevel } from '@/modules/card-discounts/area-names';
 import { DiscountCampaignStatus } from '@/modules/card-discounts/enums/discount-campaign-status.enum';
 import { CardDiscountComputation } from '@/modules/card-discounts/interfaces/card-discount.interface';
 import { CartService } from '@/modules/cart/cart.service';
@@ -145,5 +146,25 @@ export class CardDiscountsController {
   @ApiOperation({ summary: 'Find card holders by name or card number, to name them in an offer' })
   searchHolders(@Query('q') q = '') {
     return this.cardDiscountsService.searchHolders(q);
+  }
+
+  @ApiBearerAuth()
+  @Roles(UserRole.SUPER_ADMIN)
+  @Get('areas')
+  @ApiOperation({ summary: 'Province, district, city or school names to pick from when setting an offer area' })
+  searchAreas(
+    @Query('level') level = '',
+    @Query('q') q = '',
+    @Query('provinces') provinces = '',
+  ) {
+    if (!isAreaLevel(level)) {
+      throw new BadRequestException('level must be one of: province, district, city, school');
+    }
+    const selected = provinces
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0)
+      .slice(0, 50);
+    return this.cardDiscountsService.searchAreas(level, q.slice(0, 100), selected);
   }
 }
