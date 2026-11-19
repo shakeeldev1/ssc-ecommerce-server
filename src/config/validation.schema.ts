@@ -66,6 +66,8 @@ export const validationSchema = Joi.object({
   // back to MockStudentSyncProvider whenever either is blank.
   EXTERNAL_STUDENT_SYSTEM_BASE_URL: Joi.string().allow('').default(''),
   EXTERNAL_STUDENT_SYSTEM_API_KEY: Joi.string().allow('').default(''),
+  // Shared secret for signed card status events from the card system (at least 16 characters when set).
+  EXTERNAL_EVENTS_SECRET: Joi.string().min(16).allow('').default(''),
 
   // How long a normally-earned commission is held before release (Phase 7's
   // return-window requirement). e2e tests set this to 0 for determinism.

@@ -11,6 +11,7 @@ import { AuthModule } from '@/modules/auth/auth.module';
 import { JwtAuthGuard } from '@/modules/auth/guards/jwt-auth.guard';
 import { RolesGuard } from '@/modules/auth/guards/roles.guard';
 import { CardActivationModule } from '@/modules/card-activation/card-activation.module';
+import { CardEventsModule } from '@/modules/card-events/card-events.module';
 import { CardDiscountsModule } from '@/modules/card-discounts/card-discounts.module';
 import { CartModule } from '@/modules/cart/cart.module';
 import { CatalogModule } from '@/modules/catalog/catalog.module';
@@ -65,6 +66,7 @@ import { WishlistModule } from '@/modules/wishlist/wishlist.module';
     StudentsModule,
     SmartCardsModule,
     CardActivationModule,
+    CardEventsModule,
     CardDiscountsModule,
     InventoryModule,
     VendorsModule,

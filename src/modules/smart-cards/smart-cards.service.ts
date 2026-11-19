@@ -1,3 +1,4 @@
+import { maskName } from '@/common/utils/mask-name.util';
 import {
   BadRequestException,
   ConflictException,
@@ -24,6 +25,8 @@ const CARD_VALIDITY_MS = 365 * 24 * 60 * 60 * 1000;
 export interface IssuerCardDates {
   issuedAt: string | null;
   expiresAt: string | null;
+  /** The issuer reports the card as expired, whatever the dates say. */
+  expired?: boolean;
 }
 
 const parseDate = (value: string | null | undefined): Date | null => {
@@ -114,7 +117,7 @@ export class SmartCardsService {
     let status: SmartCardStatus;
     if (!issuerActive) {
       status = SmartCardStatus.SUSPENDED;
-    } else if (expiresAt.getTime() < Date.now()) {
+    } else if (dates.expired || expiresAt.getTime() < Date.now()) {
       status = SmartCardStatus.EXPIRED;
     } else {
       status = SmartCardStatus.ACTIVE;
@@ -219,21 +222,18 @@ export class SmartCardsService {
       return { valid: false, reason: 'Student profile not found' };
     }
 
+    // Public page: status, a masked name and the school. No roll number, ID or photo.
     const isIndividual = profile.externalHolderType === ExternalHolderType.INDIVIDUAL;
     return {
       valid: true,
-      studentName: profile.user.fullName,
-      studentIdNumber: profile.studentIdNumber,
+      studentName: maskName(profile.user.fullName),
       holderType: profile.externalHolderType ?? ExternalHolderType.STUDENT,
-      rollNumber: isIndividual ? null : profile.externalRollNumber,
-      photoUrl: profile.photoUrl,
       institutionName: isIndividual
         ? null
         : (profile.externalInstitutionName ?? profile.institution?.name ?? null),
       cardStatus: card.status,
       expiresAt: card.expiresAt.toISOString(),
-      // Eligible for this holder type's card discount (the rate itself is
-      // set by admins per holder type - see /card-discounts).
+      // Eligible for card offers; which offers apply depends on the cart (see /card-discounts).
       discountEligible: true,
     };
   }

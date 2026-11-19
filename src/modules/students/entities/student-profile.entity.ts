@@ -77,6 +77,17 @@ export class StudentProfile {
   @Column({ type: 'enum', enum: ExternalHolderType, name: 'external_holder_type', nullable: true })
   externalHolderType: ExternalHolderType | null;
 
+  /** The holder's stable ID in the card system. Survives reissues; used to stop one holder having two accounts. */
+  @Column({ type: 'varchar', length: 64, name: 'external_holder_id', nullable: true })
+  externalHolderId: string | null;
+
+  /** Administrative area from the card system, for targeting offers. */
+  @Column({ type: 'varchar', length: 100, name: 'external_province', nullable: true })
+  externalProvince: string | null;
+
+  @Column({ type: 'varchar', length: 100, name: 'external_district', nullable: true })
+  externalDistrict: string | null;
+
   @Column({ type: 'varchar', length: 200, name: 'external_institution_name', nullable: true })
   externalInstitutionName: string | null;
 

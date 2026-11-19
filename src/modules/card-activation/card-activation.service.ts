@@ -99,7 +99,7 @@ export class CardActivationService {
     });
 
     try {
-      // Card OTP already proved the holder controls this email/identity 
+      // Card OTP already proved the holder controls this email/identity
       // no separate email-verification loop needed on top of it.
       await this.usersService.markEmailVerified(user.id);
       await this.attachCard(user.id, normalized, externalProfile);
@@ -157,7 +157,7 @@ export class CardActivationService {
     const externalProfile = await this.studentSyncProvider.fetchProfile(card.cardNumber);
 
     if (!externalProfile) {
-      // The issuer only returns ACTIVE cards: not found = suspended/expired there.
+      // The issuer returns active and expired cards. Not found means suspended or pending there.
       return this.smartCardsService.applyIssuerState(card, false);
     }
 
@@ -165,6 +165,7 @@ export class CardActivationService {
     return this.smartCardsService.applyIssuerState(card, true, {
       issuedAt: externalProfile.issuedAt,
       expiresAt: externalProfile.expiresAt,
+      expired: externalProfile.issuerExpired,
     });
   }
 
@@ -174,6 +175,17 @@ export class CardActivationService {
     externalProfile: ExternalCardProfile,
   ): Promise<SmartCard> {
     const profile = await this.studentsService.findOrCreateForUser(userId);
+    if (externalProfile.holderId) {
+      const existing = await this.studentsService.findByExternalHolderId(
+        externalProfile.holderId,
+        profile.id,
+      );
+      if (existing) {
+        throw new ConflictException(
+          'This card holder is already linked to another Smart Card account. Sign in to that account, or contact support.',
+        );
+      }
+    }
     const card = await this.smartCardsService.activateExternalCard(profile.id, cardNumber, {
       issuedAt: externalProfile.issuedAt,
       expiresAt: externalProfile.expiresAt,

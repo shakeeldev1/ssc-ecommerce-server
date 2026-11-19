@@ -59,6 +59,7 @@ export class CouponsController {
         unitPrice: item.productVariant.price,
         quantity: item.quantity,
         isEligible: item.productVariant.product?.isStudentDiscountEligible ?? false,
+        categoryId: item.productVariant.product?.categoryId ?? null,
       })),
     );
     const evaluation = await this.couponsService.evaluate(

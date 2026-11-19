@@ -91,6 +91,8 @@ export interface Configuration {
   cloudinary: CloudinaryConfig;
   seed: SeedConfig;
   externalStudentSystem: ExternalStudentSystemConfig;
+  /** Shared secret that signs card status events pushed by the card system. */
+  externalEvents: { secret: string };
   commission: CommissionConfig;
   tax: TaxConfig;
 }
@@ -143,6 +145,9 @@ export default (): Configuration => ({
   externalStudentSystem: {
     baseUrl: process.env.EXTERNAL_STUDENT_SYSTEM_BASE_URL ?? '',
     apiKey: process.env.EXTERNAL_STUDENT_SYSTEM_API_KEY ?? '',
+  },
+  externalEvents: {
+    secret: process.env.EXTERNAL_EVENTS_SECRET ?? '',
   },
   email: {
     provider: process.env.EMAIL_PROVIDER === 'resend' ? 'resend' : 'console',

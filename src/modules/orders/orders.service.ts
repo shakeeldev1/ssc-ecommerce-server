@@ -18,6 +18,7 @@ import { ProductApprovalStatus } from '@/modules/catalog/enums/product-approval-
 import { findUnpurchasableVariantIds } from '@/modules/catalog/utils/purchasability.util';
 import { VendorAnalytics } from '@/modules/orders/interfaces/vendor-analytics.interface';
 import { CardDiscountsService } from '@/modules/card-discounts/card-discounts.service';
+import { CardDiscountType } from '@/modules/card-discounts/enums/card-discount-type.enum';
 import { CartService } from '@/modules/cart/cart.service';
 import { CommissionService } from '@/modules/commission/commission.service';
 import { CommissionChannel } from '@/modules/commission/enums/commission-channel.enum';
@@ -188,6 +189,7 @@ export class OrdersService {
         unitPrice: item.productVariant.price,
         quantity: item.quantity,
         isEligible: item.productVariant.product?.isStudentDiscountEligible ?? false,
+        categoryId: item.productVariant.product?.categoryId ?? null,
       })),
     );
     const cardDiscountAmount = cardDiscount.discountAmount;
@@ -285,9 +287,15 @@ export class OrdersService {
         subtotal: cart.subtotal,
         discountAmount,
         cardDiscountAmount,
-        cardDiscountPercent: cardDiscount.eligibility?.discountPercent ?? null,
+        // A single percentage offer is shown as its percentage on the order; otherwise there is no single rate.
+        cardDiscountPercent:
+          cardDiscount.appliedOffers.length === 1 &&
+          cardDiscount.appliedOffers[0].discountType === CardDiscountType.PERCENT
+            ? cardDiscount.appliedOffers[0].value
+            : null,
         cardHolderType:
           cardDiscountAmount > 0 ? (cardDiscount.eligibility?.holderType ?? null) : null,
+        appliedOffers: cardDiscount.appliedOffers.length ? cardDiscount.appliedOffers : null,
         smartCardNumber,
         cardExpiresAt,
         cardHolderName,
@@ -299,6 +307,9 @@ export class OrdersService {
         campaignCode: dto.campaignCode ?? null,
       }),
     );
+
+    // Records each offer used on this order, and re-checks budgets inside this transaction.
+    await this.cardDiscountsService.recordUsages(em, order.id, userId, cardDiscount.appliedOffers);
 
     const orderItems = em.getRepository(OrderItem);
     await orderItems.save(

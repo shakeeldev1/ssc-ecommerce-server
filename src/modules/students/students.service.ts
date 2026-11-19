@@ -118,6 +118,10 @@ export class StudentsService {
       ...(externalProfile.dateOfBirth ? { dateOfBirth: externalProfile.dateOfBirth } : {}),
       ...(gender ? { gender } : {}),
       externalHolderType: externalProfile.holderType,
+      // Only overwritten when the issuer sends them, so an older issuer never clears them.
+      ...(externalProfile.holderId ? { externalHolderId: externalProfile.holderId } : {}),
+      ...(externalProfile.province ? { externalProvince: externalProfile.province } : {}),
+      ...(externalProfile.district ? { externalDistrict: externalProfile.district } : {}),
       externalInstitutionName: isStudent ? externalProfile.institutionName : null,
       externalInstitutionLogoUrl: isStudent ? externalProfile.institutionLogoUrl : null,
       externalClassName: isStudent ? externalProfile.className : null,
@@ -145,6 +149,20 @@ export class StudentsService {
       externalInstitutionContact: isStudent ? externalProfile.institutionContact : null,
       externalSyncedAt: new Date(),
     });
+  }
+
+  /**
+   * The profile already linked to this card-system holder, if any (other than
+   * `exceptProfileId`). One holder must not hold two SSC accounts.
+   */
+  async findByExternalHolderId(
+    holderId: string,
+    exceptProfileId?: string,
+  ): Promise<StudentProfile | null> {
+    const matches = await this.profilesRepository.find({
+      where: { externalHolderId: holderId },
+    });
+    return matches.find((profile) => profile.id !== exceptProfileId) ?? null;
   }
 
   private mapExternalGender(gender: ExternalCardProfile['gender']): Gender | null {

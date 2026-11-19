@@ -1,6 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { Configuration } from '@/config/configuration';
+import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
+import { CardStatusCorrection } from '@/modules/card-events/entities/card-status-correction.entity';
+import { StudentProfile } from '@/modules/students/entities/student-profile.entity';
+import { CardReconciliationService } from '@/modules/card-activation/card-reconciliation.service';
 import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
 import { AuthModule } from '@/modules/auth/auth.module';
 import { CardActivationController } from '@/modules/card-activation/card-activation.controller';
@@ -18,6 +23,7 @@ import { UsersModule } from '@/modules/users/users.module';
 
 @Module({
   imports: [
+    TypeOrmModule.forFeature([SmartCard, CardStatusCorrection, StudentProfile]),
     UsersModule,
     StudentsModule,
     SmartCardsModule,
@@ -28,6 +34,7 @@ import { UsersModule } from '@/modules/users/users.module';
   controllers: [CardActivationController],
   providers: [
     CardActivationService,
+    CardReconciliationService,
     HttpStudentSyncProvider,
     MockStudentSyncProvider,
     {

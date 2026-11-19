@@ -4,6 +4,11 @@ export const STUDENT_SYNC_PROVIDER = Symbol('STUDENT_SYNC_PROVIDER');
 
 export interface ExternalCardProfile {
   cardNumber: string;
+  /** The holder's stable ID in the card system. Survives reissues. Optional for older issuers. */
+  holderId?: string | null;
+  /** Administrative area of the holder, used for targeting offers. */
+  province?: string | null;
+  district?: string | null;
   holderType: ExternalHolderType;
   fullName: string;
   email: string | null;
@@ -18,6 +23,8 @@ export interface ExternalCardProfile {
   /** Issued/expiry dates as recorded by the card issuer. */
   issuedAt: string | null;
   expiresAt: string | null;
+  /** True when the issuer reports the card as expired (its profile is still returned). */
+  issuerExpired?: boolean;
   /** School-linked students only (always null for individuals). */
   institutionLogoUrl: string | null;
   sectionName: string | null;

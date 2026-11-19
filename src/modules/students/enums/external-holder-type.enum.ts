@@ -2,4 +2,6 @@
 export enum ExternalHolderType {
   STUDENT = 'student',
   INDIVIDUAL = 'individual',
+  /** Corporate (employee) card issued through a company. Added 2026-11-18. */
+  EMPLOYEE = 'employee',
 }

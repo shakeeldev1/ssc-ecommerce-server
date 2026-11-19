@@ -41,6 +41,9 @@ export async function createApp(): Promise<NestExpressApplication> {
       limit: 300,
       standardHeaders: true,
       legacyHeaders: false,
+      // Card status events all come from the card system's single server address, and each
+      // is signed and checked, so they are not limited here.
+      skip: (req) => req.path.includes('/integrations/card-events'),
     }),
   );
 

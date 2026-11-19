@@ -7,6 +7,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import type { AppliedOffer } from '@/modules/card-discounts/interfaces/card-discount.interface';
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
 import { OrderStatusHistory } from '@/modules/orders/entities/order-status-history.entity';
 import { OrderStatus } from '@/modules/orders/enums/order-status.enum';
@@ -98,6 +99,10 @@ export class Order {
     transformer: decimalTransformer,
   })
   cardDiscountPercent: number | null;
+
+  /** The card offers applied to this order (name, value, amount), kept for the record. */
+  @Column({ name: 'applied_offers', type: 'jsonb', nullable: true })
+  appliedOffers: AppliedOffer[] | null;
 
   /** 'student' | 'individual'  which card rate applied, if any. */
   @Column({ type: 'varchar', length: 16, name: 'card_holder_type', nullable: true })
