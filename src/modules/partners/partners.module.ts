@@ -5,7 +5,9 @@ import { MediaModule } from '@/modules/media/media.module';
 import { OtpModule } from '@/modules/otp/otp.module';
 import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
 import { UsersModule } from '@/modules/users/users.module';
+import { PartnerBranch } from '@/modules/partners/entities/partner-branch.entity';
 import { PartnerMember } from '@/modules/partners/entities/partner-member.entity';
+import { PartnerOffer } from '@/modules/partners/entities/partner-offer.entity';
 import { PartnerSettlement } from '@/modules/partners/entities/partner-settlement.entity';
 import { PartnerTransaction } from '@/modules/partners/entities/partner-transaction.entity';
 import { Partner } from '@/modules/partners/entities/partner.entity';
@@ -14,6 +16,13 @@ import {
   AdminSettlementsController,
 } from '@/modules/partners/partners-admin.controller';
 import { PartnerCustomerController } from '@/modules/partners/partner-customer.controller';
+import {
+  AdminPartnerOffersController,
+  PartnerOffersController,
+} from '@/modules/partners/partner-offers.controller';
+import { PartnerOffersService } from '@/modules/partners/services/partner-offers.service';
+import { PartnerRedemptionsController } from '@/modules/partners/partner-redemptions.controller';
+import { PartnerRedemptionsService } from '@/modules/partners/services/partner-redemptions.service';
 import { PartnerController } from '@/modules/partners/partner.controller';
 import { PartnersPublicController } from '@/modules/partners/partners-public.controller';
 import { PartnerLedgerService } from '@/modules/partners/services/partner-ledger.service';
@@ -29,6 +38,8 @@ import { PartnersService } from '@/modules/partners/services/partners.service';
       PartnerMember,
       PartnerTransaction,
       PartnerSettlement,
+      PartnerBranch,
+      PartnerOffer,
       SmartCard,
     ]),
     UsersModule,
@@ -42,6 +53,9 @@ import { PartnersService } from '@/modules/partners/services/partners.service';
     AdminSettlementsController,
     PartnerController,
     PartnerCustomerController,
+    PartnerOffersController,
+    AdminPartnerOffersController,
+    PartnerRedemptionsController,
   ],
   providers: [
     PartnersService,
@@ -49,6 +63,8 @@ import { PartnersService } from '@/modules/partners/services/partners.service';
     PartnerSalesService,
     PartnerSettlementsService,
     PartnerTeamService,
+    PartnerOffersService,
+    PartnerRedemptionsService,
   ],
   exports: [PartnersService],
 })

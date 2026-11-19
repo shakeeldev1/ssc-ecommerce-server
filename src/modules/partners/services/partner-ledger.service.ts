@@ -45,9 +45,17 @@ export class PartnerLedgerService {
     return toMoney(row?.total);
   }
 
-  /** Sales totals for completed transactions created in [from, to). */
-  async windowTotals(partnerId: string, from: Date, to: Date): Promise<PeriodTotalsView> {
-    const row = await this.transactionsRepository
+  /**
+   * Sales totals for completed transactions created in [from, to). A branch-assigned member passes the
+   * branch, so the totals cover only that branch.
+   */
+  async windowTotals(
+    partnerId: string,
+    from: Date,
+    to: Date,
+    branchId: string | null = null,
+  ): Promise<PeriodTotalsView> {
+    const builder = this.transactionsRepository
       .createQueryBuilder('tx')
       .select('COUNT(*)', 'transactionCount')
       .addSelect('COALESCE(SUM(tx.bill_amount), 0)', 'billTotal')
@@ -56,8 +64,9 @@ export class PartnerLedgerService {
       .where('tx.partner_id = :partnerId', { partnerId })
       .andWhere('tx.status = :status', { status: PartnerTransactionStatus.COMPLETED })
       .andWhere('tx.created_at >= :from', { from })
-      .andWhere('tx.created_at < :to', { to })
-      .getRawOne<TotalsRow>();
+      .andWhere('tx.created_at < :to', { to });
+    if (branchId) builder.andWhere('tx.branch_id = :branchId', { branchId });
+    const row = await builder.getRawOne<TotalsRow>();
     return {
       transactionCount: parseInt(row?.transactionCount ?? '0', 10),
       billTotal: toMoney(row?.billTotal),

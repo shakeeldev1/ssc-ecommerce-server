@@ -25,6 +25,9 @@ import { UpdatePartnerProfileDto } from '@/modules/partners/dto/update-partner-p
 import { UpdatePartnerStatusDto } from '@/modules/partners/dto/update-partner-status.dto';
 import { UpdatePartnerTermsDto } from '@/modules/partners/dto/update-partner-terms.dto';
 import { PartnerMember } from '@/modules/partners/entities/partner-member.entity';
+import { PartnerOffer } from '@/modules/partners/entities/partner-offer.entity';
+import { PartnerOfferDiscountType } from '@/modules/partners/enums/partner-offer-discount-type.enum';
+import { PartnerOfferStatus } from '@/modules/partners/enums/partner-offer-status.enum';
 import { Partner } from '@/modules/partners/entities/partner.entity';
 import { PartnerMemberRole } from '@/modules/partners/enums/partner-member-role.enum';
 import { PaymentFrequency } from '@/modules/partners/enums/payment-frequency.enum';
@@ -68,6 +71,9 @@ const pick = (partner: Partner, keys: string[]): Record<string, unknown> =>
     keys.map((key) => [key, (partner as unknown as Record<string, unknown>)[key] ?? null]),
   );
 
+/** Name of the offer that carries a partner's flat discount terms. */
+export const STANDARD_OFFER_NAME = 'Standard discount';
+
 @Injectable()
 export class PartnersService {
   constructor(
@@ -75,6 +81,8 @@ export class PartnersService {
     private readonly partnersRepository: Repository<Partner>,
     @InjectRepository(PartnerMember)
     private readonly membersRepository: Repository<PartnerMember>,
+    @InjectRepository(PartnerOffer)
+    private readonly offersRepository: Repository<PartnerOffer>,
     private readonly usersService: UsersService,
     private readonly otpService: OtpService,
     private readonly auditLogService: AuditLogService,
@@ -264,7 +272,7 @@ export class PartnersService {
       entityName: 'Partner',
       entityId: partner.id,
       previousValue: redactForAudit(pick(partner, keys)),
-      newValue: redactForAudit(patch as Record<string, unknown>),
+      newValue: redactForAudit(patch),
     });
 
     return toPartnerSelfView(await this.findOrFail(partner.id));
@@ -349,7 +357,9 @@ export class PartnersService {
           status: target,
           rejectionReason: target === PartnerStatus.REJECTED ? reason : null,
           approvedAt:
-            target === PartnerStatus.APPROVED ? (partner.approvedAt ?? new Date()) : partner.approvedAt,
+            target === PartnerStatus.APPROVED
+              ? (partner.approvedAt ?? new Date())
+              : partner.approvedAt,
         },
       );
       if (!result.affected) {
@@ -371,6 +381,46 @@ export class PartnersService {
     return toPartnerAdminView(await this.findOrFail(id));
   }
 
+  /**
+   * Keeps the partner's "Standard discount" offer in step with the flat terms an admin sets. A zero
+   * discount pauses the standard offer rather than deleting it.
+   */
+  private async syncStandardOffer(
+    partnerId: string,
+    discountPercent: number,
+    maxDiscountAmount: number | null,
+  ): Promise<void> {
+    const standard = await this.offersRepository.findOne({
+      where: { partnerId, name: STANDARD_OFFER_NAME },
+    });
+    if (discountPercent <= 0) {
+      if (standard) {
+        standard.status = PartnerOfferStatus.PAUSED;
+        await this.offersRepository.save(standard);
+      }
+      return;
+    }
+    const terms = {
+      discountType: PartnerOfferDiscountType.PERCENT,
+      value: discountPercent,
+      maxDiscountAmount,
+      status: PartnerOfferStatus.ACTIVE,
+    };
+    if (standard) {
+      await this.offersRepository.save(Object.assign(standard, terms));
+    } else {
+      await this.offersRepository.save(
+        this.offersRepository.create({
+          partnerId,
+          name: STANDARD_OFFER_NAME,
+          minBillAmount: 0,
+          priority: 0,
+          ...terms,
+        }),
+      );
+    }
+  }
+
   async updateTerms(
     id: string,
     dto: UpdatePartnerTermsDto,
@@ -378,7 +428,12 @@ export class PartnersService {
   ): Promise<PartnerAdminView> {
     const partner = await this.findOrFail(id);
 
-    const patch: Partial<Pick<Partner, 'discountPercent' | 'maxDiscountAmount' | 'commissionPercent' | 'paymentFrequency'>> = {};
+    const patch: Partial<
+      Pick<
+        Partner,
+        'discountPercent' | 'maxDiscountAmount' | 'commissionPercent' | 'paymentFrequency'
+      >
+    > = {};
     if (dto.discountPercent !== undefined) patch.discountPercent = dto.discountPercent;
     if (dto.maxDiscountAmount !== undefined) patch.maxDiscountAmount = dto.maxDiscountAmount;
     if (dto.commissionPercent !== undefined) patch.commissionPercent = dto.commissionPercent;
@@ -390,13 +445,20 @@ export class PartnersService {
     }
 
     await this.partnersRepository.update(id, patch);
+    if (patch.discountPercent !== undefined || patch.maxDiscountAmount !== undefined) {
+      await this.syncStandardOffer(
+        id,
+        patch.discountPercent ?? partner.discountPercent,
+        patch.maxDiscountAmount !== undefined ? patch.maxDiscountAmount : partner.maxDiscountAmount,
+      );
+    }
     await this.auditLogService.record({
       actorUserId,
       action: 'partner.terms_updated',
       entityName: 'Partner',
       entityId: id,
       previousValue: pick(partner, keys),
-      newValue: patch as Record<string, unknown>,
+      newValue: patch,
     });
 
     return toPartnerAdminView(await this.findOrFail(id));
@@ -407,7 +469,9 @@ export class PartnersService {
   // ---------------------------------------------------------------------------------------------
 
   /** Approved partners only. Explicit columns, so the owner's CNIC and contact details never load. */
-  async listDirectory(query: PartnerDirectoryQueryDto): Promise<PaginatedResult<PartnerDirectoryItem>> {
+  async listDirectory(
+    query: PartnerDirectoryQueryDto,
+  ): Promise<PaginatedResult<PartnerDirectoryItem>> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const builder = this.partnersRepository

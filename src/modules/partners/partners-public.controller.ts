@@ -15,7 +15,9 @@ export class PartnersPublicController {
 
   @Public()
   @Post('apply')
-  @ApiOperation({ summary: 'Apply to become a partner (creates the owner account and sends an OTP)' })
+  @ApiOperation({
+    summary: 'Apply to become a partner (creates the owner account and sends an OTP)',
+  })
   apply(@Body() dto: ApplyPartnerDto): Promise<PartnerApplicationResponseDto> {
     return this.partnersService.apply(dto);
   }

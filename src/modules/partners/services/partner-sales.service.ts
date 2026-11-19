@@ -20,10 +20,16 @@ import {
   PartnerTransactionView,
 } from '@/modules/partners/interfaces/partner-views.interface';
 import { PartnerLedgerService } from '@/modules/partners/services/partner-ledger.service';
+import { PartnerRedemptionsService } from '@/modules/partners/services/partner-redemptions.service';
 import { PartnersService } from '@/modules/partners/services/partners.service';
 import { evaluateCardEligibility } from '@/modules/partners/utils/card-eligibility.util';
 import { generateInvoiceNumber } from '@/modules/partners/utils/invoice-number.util';
-import { pktDateOf, pktDayRange, pktInclusiveRange, pktMonthRange } from '@/modules/partners/utils/pkt-date.util';
+import {
+  pktDateOf,
+  pktDayRange,
+  pktInclusiveRange,
+  pktMonthRange,
+} from '@/modules/partners/utils/pkt-date.util';
 import { computeSaleAmounts, sumMoney } from '@/modules/partners/utils/sale-calculation.util';
 import {
   toCustomerTransactionView,
@@ -39,6 +45,7 @@ export class PartnerSalesService {
     private readonly transactionsRepository: Repository<PartnerTransaction>,
     private readonly partnersService: PartnersService,
     private readonly ledgerService: PartnerLedgerService,
+    private readonly redemptions: PartnerRedemptionsService,
   ) {}
 
   /** Card details for a partner's counter: name, card number, status, expiry and eligibility. */
@@ -60,66 +67,35 @@ export class PartnerSalesService {
   }
 
   /**
-   * Records a completed sale. The client sends only the card identifier and the bill; the discount,
-   * net and commission come from the partner's stored terms, which are copied onto the row.
+   * Records a sale in one step. Kept for existing clients: it now uses the same rules as the staff
+   * redemption flow (best offer for the bill, cooldown per card, branch rules).
    */
   async recordSale(userId: string, dto: RecordPartnerSaleDto): Promise<PartnerTransactionView> {
-    const { partner } = await this.partnersService.getMembership(userId);
-    this.partnersService.assertApproved(partner);
-
-    const card = await this.findCard(dto.cardNumber, dto.qrToken);
-    const now = new Date();
-    const eligibility = evaluateCardEligibility(card, now);
-    if (!eligibility.eligible) {
-      throw new UnprocessableEntityException(eligibility.reason);
-    }
-
-    const amounts = computeSaleAmounts({
+    return this.redemptions.confirm(userId, {
+      cardNumber: dto.cardNumber,
+      qrToken: dto.qrToken,
       billAmount: dto.billAmount,
-      discountPercent: partner.discountPercent,
-      maxDiscountAmount: partner.maxDiscountAmount,
-      commissionPercent: partner.commissionPercent,
     });
-
-    const saved = await this.transactionsRepository.save(
-      this.transactionsRepository.create({
-        invoiceNumber: generateInvoiceNumber(now),
-        partnerId: partner.id,
-        smartCardId: card.id,
-        cardNumber: card.cardNumber,
-        customerUserId: card.studentProfile.userId,
-        recordedByUserId: userId,
-        status: PartnerTransactionStatus.COMPLETED,
-        billAmount: dto.billAmount,
-        discountPercentSnapshot: partner.discountPercent,
-        maxDiscountAmountSnapshot: partner.maxDiscountAmount,
-        discountAmount: amounts.discountAmount,
-        netAmount: amounts.netAmount,
-        commissionPercentSnapshot: partner.commissionPercent,
-        commissionAmount: amounts.commissionAmount,
-        settlementId: null,
-      }),
-    );
-
-    return toPartnerTransactionView(await this.loadPartnerView(saved.id));
   }
 
   async listForPartner(
     userId: string,
     query: ListPartnerTransactionsQueryDto,
   ): Promise<PaginatedResult<PartnerTransactionView>> {
-    const { partner } = await this.partnersService.getMembership(userId);
-    return this.listForPartnerId(partner.id, query);
+    const { partner, member } = await this.partnersService.getMembership(userId);
+    return this.listForPartnerId(partner.id, query, member.branchId);
   }
 
   /** Used by the partner's own list and by the admin view of one partner. */
   async listForPartnerId(
     partnerId: string,
     query: ListPartnerTransactionsQueryDto,
+    branchId: string | null = null,
   ): Promise<PaginatedResult<PartnerTransactionView>> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const builder = this.baseQuery().where('tx.partnerId = :partnerId', { partnerId });
+    if (branchId) builder.andWhere('tx.branchId = :branchId', { branchId });
     this.applyDateRange(builder, query);
 
     const [items, total] = await builder
@@ -133,12 +109,12 @@ export class PartnerSalesService {
   }
 
   async getForPartner(userId: string, id: string): Promise<PartnerTransactionView> {
-    const { partner } = await this.partnersService.getMembership(userId);
+    const { partner, member } = await this.partnersService.getMembership(userId);
     const tx = await this.baseQuery()
       .where('tx.id = :id', { id })
       .andWhere('tx.partnerId = :partnerId', { partnerId: partner.id })
       .getOne();
-    if (!tx) {
+    if (!tx || (member.branchId !== null && tx.branchId !== member.branchId)) {
       throw new NotFoundException('Transaction not found');
     }
     return toPartnerTransactionView(tx);
@@ -175,14 +151,14 @@ export class PartnerSalesService {
   }
 
   async overview(userId: string): Promise<PartnerOverviewView> {
-    const { partner } = await this.partnersService.getMembership(userId);
+    const { partner, member } = await this.partnersService.getMembership(userId);
     const now = new Date();
     const today = pktDayRange(pktDateOf(now));
     const month = pktMonthRange(now);
 
     const [todayTotals, monthTotals, unsettledCommission, open] = await Promise.all([
-      this.ledgerService.windowTotals(partner.id, today.from, today.to),
-      this.ledgerService.windowTotals(partner.id, month.from, month.to),
+      this.ledgerService.windowTotals(partner.id, today.from, today.to, member.branchId),
+      this.ledgerService.windowTotals(partner.id, month.from, month.to, member.branchId),
       this.ledgerService.unsettledCommission(partner.id),
       this.ledgerService.openSettlements(partner.id),
     ]);
@@ -213,7 +189,7 @@ export class PartnerSalesService {
   private async findCard(cardNumber?: string, qrToken?: string): Promise<SmartCard> {
     const number = cardNumber?.trim() ?? '';
     const token = qrToken?.trim() ?? '';
-    if ((number.length > 0) === (token.length > 0)) {
+    if (number.length > 0 === token.length > 0) {
       throw new BadRequestException('Provide exactly one of cardNumber or qrToken');
     }
 

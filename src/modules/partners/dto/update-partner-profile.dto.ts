@@ -54,7 +54,9 @@ export class UpdatePartnerProfileDto {
   @ApiPropertyOptional()
   @IsOptional()
   @Transform(normalizeDigits)
-  @Matches(PK_CONTACT_PHONE_PATTERN, { message: 'publicPhone must be a valid Pakistan phone number' })
+  @Matches(PK_CONTACT_PHONE_PATTERN, {
+    message: 'publicPhone must be a valid Pakistan phone number',
+  })
   publicPhone?: string;
 
   @ApiPropertyOptional()

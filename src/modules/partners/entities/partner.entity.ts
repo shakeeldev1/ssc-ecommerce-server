@@ -1,4 +1,11 @@
-import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 import { PaymentFrequency } from '@/modules/partners/enums/payment-frequency.enum';
 import { PartnerStatus } from '@/modules/partners/enums/partner-status.enum';
 import { PartnerType } from '@/modules/partners/enums/partner-type.enum';

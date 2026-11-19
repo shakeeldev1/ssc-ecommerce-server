@@ -10,6 +10,7 @@ import {
 import { User } from '@/modules/users/entities/user.entity';
 import { Partner } from '@/modules/partners/entities/partner.entity';
 import { PartnerMemberRole } from '@/modules/partners/enums/partner-member-role.enum';
+import { PartnerBranch } from '@/modules/partners/entities/partner-branch.entity';
 
 /** Links a partner-role user account to a partner. A user belongs to at most one partner. */
 @Entity('partner_members')
@@ -38,4 +39,12 @@ export class PartnerMember {
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date;
+
+  /** For a branch-assigned member: the only branch they may sell at. Null means all branches. */
+  @Column({ type: 'uuid', name: 'branch_id', nullable: true })
+  branchId: string | null;
+
+  @ManyToOne(() => PartnerBranch, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'branch_id' })
+  branch: PartnerBranch | null;
 }

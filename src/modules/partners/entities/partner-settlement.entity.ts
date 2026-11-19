@@ -32,7 +32,11 @@ export class PartnerSettlement {
   @JoinColumn({ name: 'partner_id', foreignKeyConstraintName: 'FK_partner_settlements_partner_id' })
   partner: Partner;
 
-  @Column({ type: 'enum', enum: PartnerSettlementStatus, default: PartnerSettlementStatus.REQUESTED })
+  @Column({
+    type: 'enum',
+    enum: PartnerSettlementStatus,
+    default: PartnerSettlementStatus.REQUESTED,
+  })
   status: PartnerSettlementStatus;
 
   /** PKT calendar dates, YYYY-MM-DD. */

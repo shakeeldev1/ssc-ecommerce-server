@@ -176,7 +176,12 @@ export class PartnerTeamService {
       action: 'partner.member_added',
       entityName: 'Partner',
       entityId: partnerId,
-      newValue: { userId: memberUserId, email, memberRole: PartnerMemberRole.MANAGER, accountCreated },
+      newValue: {
+        userId: memberUserId,
+        email,
+        memberRole: PartnerMemberRole.MANAGER,
+        accountCreated,
+      },
     });
   }
 }

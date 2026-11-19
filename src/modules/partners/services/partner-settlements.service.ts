@@ -12,7 +12,10 @@ import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { MediaService } from '@/modules/media/media.service';
 import { CancelPartnerSettlementDto } from '@/modules/partners/dto/cancel-partner-settlement.dto';
 import { CreatePartnerSettlementDto } from '@/modules/partners/dto/create-partner-settlement.dto';
-import { ListAdminSettlementsQueryDto, ListPartnerSettlementsQueryDto } from '@/modules/partners/dto/list-partner-settlements-query.dto';
+import {
+  ListAdminSettlementsQueryDto,
+  ListPartnerSettlementsQueryDto,
+} from '@/modules/partners/dto/list-partner-settlements-query.dto';
 import { ReceivePartnerSettlementDto } from '@/modules/partners/dto/receive-partner-settlement.dto';
 import { PartnerSettlement } from '@/modules/partners/entities/partner-settlement.entity';
 import { PartnerTransaction } from '@/modules/partners/entities/partner-transaction.entity';
@@ -115,12 +118,16 @@ export class PartnerSettlementsService {
         }),
       );
 
-      const linked = await em.getRepository(PartnerTransaction).update(
-        { id: In(unsettled.map((tx) => tx.id)), settlementId: IsNull() },
-        { settlementId: settlement.id },
-      );
+      const linked = await em
+        .getRepository(PartnerTransaction)
+        .update(
+          { id: In(unsettled.map((tx) => tx.id)), settlementId: IsNull() },
+          { settlementId: settlement.id },
+        );
       if (linked.affected !== unsettled.length) {
-        throw new ConflictException('Some of these sales were settled by another request. Try again.');
+        throw new ConflictException(
+          'Some of these sales were settled by another request. Try again.',
+        );
       }
 
       return { settlement, partnerName: partner.businessName };
@@ -167,7 +174,9 @@ export class PartnerSettlementsService {
       },
     );
     if (!result.affected) {
-      throw new ConflictException('This settlement changed while being updated. Refresh and retry.');
+      throw new ConflictException(
+        'This settlement changed while being updated. Refresh and retry.',
+      );
     }
 
     await this.auditLogService.record({
@@ -208,7 +217,9 @@ export class PartnerSettlementsService {
         },
       );
       if (!result.affected) {
-        throw new ConflictException('This settlement changed while being updated. Refresh and retry.');
+        throw new ConflictException(
+          'This settlement changed while being updated. Refresh and retry.',
+        );
       }
 
       const releasedRows = await em
@@ -223,7 +234,11 @@ export class PartnerSettlementsService {
       entityName: 'PartnerSettlement',
       entityId: id,
       previousValue: { status: PartnerSettlementStatus.REQUESTED },
-      newValue: { status: PartnerSettlementStatus.CANCELLED, reason, transactionsReleased: released },
+      newValue: {
+        status: PartnerSettlementStatus.CANCELLED,
+        reason,
+        transactionsReleased: released,
+      },
     });
 
     return this.toView(await this.findWithPartnerOrFail(id));
@@ -337,10 +352,13 @@ export class PartnerSettlementsService {
     }
   }
 
-  async listForAdmin(query: ListAdminSettlementsQueryDto): Promise<PaginatedResult<PartnerSettlementView>> {
+  async listForAdmin(
+    query: ListAdminSettlementsQueryDto,
+  ): Promise<PaginatedResult<PartnerSettlementView>> {
     const builder = this.baseQuery();
     if (query.status) builder.andWhere('s.status = :status', { status: query.status });
-    if (query.partnerId) builder.andWhere('s.partnerId = :partnerId', { partnerId: query.partnerId });
+    if (query.partnerId)
+      builder.andWhere('s.partnerId = :partnerId', { partnerId: query.partnerId });
     return this.paginate(builder, query.page ?? 1, query.limit ?? 20);
   }
 
@@ -379,7 +397,9 @@ export class PartnerSettlementsService {
       .take(limit)
       .getManyAndCount();
     return {
-      items: items.map((settlement) => toSettlementView(settlement, settlement.partner.businessName)),
+      items: items.map((settlement) =>
+        toSettlementView(settlement, settlement.partner.businessName),
+      ),
       total,
       page,
       limit,
