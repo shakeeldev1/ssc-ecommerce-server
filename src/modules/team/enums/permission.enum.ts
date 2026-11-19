@@ -9,6 +9,8 @@ export enum Permission {
   ORDERS = 'orders',
   /** Review vendor applications and change vendor status. */
   VENDORS = 'vendors',
+  /** Answer and resolve support tickets, and assign them to the support team. */
+  SUPPORT = 'support',
 }
 
 export const ALL_PERMISSIONS: readonly Permission[] = Object.values(Permission);
