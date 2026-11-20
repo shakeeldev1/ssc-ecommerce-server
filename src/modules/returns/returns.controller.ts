@@ -55,7 +55,10 @@ export class ReturnsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get one return/exchange request' })
-  findOne(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<ReturnRequest> {
+  findOne(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ReturnRequest> {
     if (user.role === UserRole.SUPER_ADMIN) {
       return this.returnsService.findOrFail(id);
     }

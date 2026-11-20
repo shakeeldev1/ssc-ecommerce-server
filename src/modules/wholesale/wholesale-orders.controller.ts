@@ -60,7 +60,10 @@ export class WholesaleOrdersController {
   @ApiOperation({
     summary: 'Get one of the current wholesale order (with items and status history)',
   })
-  getOne(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<WholesaleOrder> {
+  getOne(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<WholesaleOrder> {
     return this.ordersService.getForUser(user.id, id);
   }
 

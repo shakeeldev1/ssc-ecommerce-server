@@ -27,7 +27,10 @@ export class ProductChangeRequest {
   productId: string;
 
   @ManyToOne(() => Product, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'product_id', foreignKeyConstraintName: 'FK_product_change_requests_product' })
+  @JoinColumn({
+    name: 'product_id',
+    foreignKeyConstraintName: 'FK_product_change_requests_product',
+  })
   product: Product;
 
   /** The admin who asked for the change. Null if that account was removed later. */

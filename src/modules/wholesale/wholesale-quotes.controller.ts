@@ -56,8 +56,7 @@ export class WholesaleQuotesController {
   @Get('quote-requests/:id/quotations')
   @Roles(...QUOTATION_ISSUERS, UserRole.WHOLESALE_BUYER)
   @ApiOperation({
-    summary:
-      'List quotations issued against an RFQ (its buyer, the owning vendor, or an admin)',
+    summary: 'List quotations issued against an RFQ (its buyer, the owning vendor, or an admin)',
   })
   listQuotations(
     @CurrentUser() user: AuthenticatedUser,
@@ -100,7 +99,10 @@ export class WholesaleQuotesController {
   @Post('quotations/:id/reject')
   @Roles(UserRole.WHOLESALE_BUYER)
   @ApiOperation({ summary: 'Reject a quotation' })
-  reject(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<Quotation> {
+  reject(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<Quotation> {
     return this.quotesService.reject(id, user.id);
   }
 }

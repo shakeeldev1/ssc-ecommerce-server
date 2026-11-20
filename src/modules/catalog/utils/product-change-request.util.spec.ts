@@ -51,7 +51,9 @@ describe('product change request rules', () => {
   });
 
   it('writes only the requested fields, trimmed, when a request is accepted', () => {
-    expect(toColumnValues({ name: '  New name  ', description: '  ', categoryId: 'cat-2' })).toEqual({
+    expect(
+      toColumnValues({ name: '  New name  ', description: '  ', categoryId: 'cat-2' }),
+    ).toEqual({
       name: 'New name',
       description: null,
       categoryId: 'cat-2',

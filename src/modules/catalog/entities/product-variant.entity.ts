@@ -5,12 +5,13 @@ import {
   Index,
   JoinColumn,
   ManyToOne,
-  OneToOne,
+  OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 import { Product } from '@/modules/catalog/entities/product.entity';
 import { Inventory } from '@/modules/inventory/entities/inventory.entity';
+import type { VariantStockSummary } from '@/modules/inventory/interfaces/variant-stock-summary.interface';
 
 const decimalTransformer = {
   to: (value?: number) => value,
@@ -69,6 +70,13 @@ export class ProductVariant {
   @UpdateDateColumn({ name: 'updated_at' })
   updatedAt: Date;
 
-  @OneToOne(() => Inventory, (inventory) => inventory.productVariant)
-  inventory: Inventory;
+  /** Stock rows: one for a store-owned variant, one per holding branch for a vendor variant. */
+  @OneToMany(() => Inventory, (inventory) => inventory.productVariant)
+  inventories: Inventory[];
+
+  /**
+   * Stock across every place that can sell this variant. Computed from `inventories` when a
+   * response is built; it is not a column.
+   */
+  inventory?: VariantStockSummary | null;
 }

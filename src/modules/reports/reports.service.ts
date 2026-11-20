@@ -5,6 +5,7 @@ import { toCsv } from '@/common/utils/csv.util';
 import { CommissionEntry } from '@/modules/commission/entities/commission-entry.entity';
 import { SettlementStatement } from '@/modules/finance/entities/settlement-statement.entity';
 import { Inventory } from '@/modules/inventory/entities/inventory.entity';
+import { isPlaceActive } from '@/modules/inventory/inventory.service';
 import { Order } from '@/modules/orders/entities/order.entity';
 import { User } from '@/modules/users/entities/user.entity';
 import { Vendor } from '@/modules/vendors/entities/vendor.entity';
@@ -101,9 +102,12 @@ export class ReportsService {
 
   async lowStockCsv(): Promise<string> {
     const inventories = await this.inventoryRepository.find({
-      relations: { productVariant: { product: true } },
+      relations: { productVariant: { product: true }, branch: true },
     });
-    const lowStock = inventories.filter((inv) => inv.availableQuantity <= inv.lowStockThreshold);
+    // Rows of inactive branches are not sold from, so they are not alerted on either.
+    const lowStock = inventories.filter(
+      (inv) => isPlaceActive(inv.branch) && inv.availableQuantity <= inv.lowStockThreshold,
+    );
     return toCsv(lowStock, [
       { header: 'Product', value: (i) => i.productVariant?.product?.name ?? '' },
       { header: 'SKU', value: (i) => i.productVariant?.sku ?? i.productVariantId },

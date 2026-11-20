@@ -159,6 +159,7 @@ export class ProductsController {
     return this.productsService.setVariantStock(
       productId,
       variantId,
+      dto.branchId,
       dto.quantity,
       user,
       dto.reason,

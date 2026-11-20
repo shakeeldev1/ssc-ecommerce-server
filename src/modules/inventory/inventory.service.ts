@@ -1,17 +1,29 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, LessThan, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, LessThan, Repository } from 'typeorm';
 import { AdjustmentType } from '@/modules/inventory/enums/adjustment-type.enum';
 import { ReservationStatus } from '@/modules/inventory/enums/reservation-status.enum';
 import { Inventory } from '@/modules/inventory/entities/inventory.entity';
 import { InventoryAdjustment } from '@/modules/inventory/entities/inventory-adjustment.entity';
 import { StockReservation } from '@/modules/inventory/entities/stock-reservation.entity';
+import { rankAllocationCandidates } from '@/modules/inventory/utils/stock-allocation.util';
+import { VendorBranchStatus } from '@/modules/vendors/enums/vendor-branch-status.enum';
 
 const DEFAULT_RESERVATION_HOLD_MINUTES = 15;
 
+/**
+ * Where stock is held: a vendor branch's id, or null for store-owned stock. Every stock operation
+ * takes a place explicitly, so a vendor's stock can never be changed through the store's rows.
+ */
+export type StockPlace = string | null;
+
 type CounterSet = Partial<
   Record<
-    'availableQuantity' | 'reservedQuantity' | 'damagedQuantity' | 'totalSoldQuantity' | 'totalReturnedQuantity',
+    | 'availableQuantity'
+    | 'reservedQuantity'
+    | 'damagedQuantity'
+    | 'totalSoldQuantity'
+    | 'totalReturnedQuantity',
     string
   >
 >;
@@ -40,24 +52,47 @@ export class InventoryService {
     private readonly dataSource: DataSource,
   ) {}
 
-  async initializeForVariant(productVariantId: string): Promise<Inventory> {
-    return this.inventoryRepository.save(this.inventoryRepository.create({ productVariantId }));
+  async initializeForVariant(productVariantId: string, place: StockPlace): Promise<Inventory> {
+    return this.inventoryRepository.save(
+      this.inventoryRepository.create({ productVariantId, branchId: place }),
+    );
   }
 
-  async getByVariantId(productVariantId: string): Promise<Inventory> {
-    return this.dataSource.transaction((em) => this.loadInventory(em, productVariantId));
+  async getByVariantId(productVariantId: string, place: StockPlace): Promise<Inventory> {
+    return this.dataSource.transaction((em) => this.loadInventory(em, productVariantId, place));
   }
 
+  /** The stock row for this variant at this place, created with zero stock if the place has none yet. */
+  async getOrCreateByVariantId(productVariantId: string, place: StockPlace): Promise<Inventory> {
+    return this.dataSource.transaction(async (em) => {
+      // Insert-or-ignore: a racing creation is harmless, and the row is loaded either way.
+      await em
+        .createQueryBuilder()
+        .insert()
+        .into(Inventory)
+        .values({ productVariantId, branchId: place })
+        .orIgnore()
+        .execute();
+      return this.loadInventory(em, productVariantId, place);
+    });
+  }
+
+  /** Stock rows that count as sellable or worth alerting on: store rows and rows of active branches. */
   async listLowStock(): Promise<Inventory[]> {
     // Load variant + product so the admin report can show names/SKUs, not just ids.
     const inventories = await this.inventoryRepository.find({
-      relations: { productVariant: { product: true } },
+      relations: { productVariant: { product: true }, branch: true },
     });
-    return inventories.filter((inv) => inv.availableQuantity <= inv.lowStockThreshold);
+    return inventories.filter(
+      (inv) => isPlaceActive(inv.branch) && inv.availableQuantity <= inv.lowStockThreshold,
+    );
   }
 
-  async listAdjustments(productVariantId: string): Promise<InventoryAdjustment[]> {
-    const inventory = await this.getByVariantId(productVariantId);
+  async listAdjustments(
+    productVariantId: string,
+    place: StockPlace,
+  ): Promise<InventoryAdjustment[]> {
+    const inventory = await this.getByVariantId(productVariantId, place);
     return this.adjustmentsRepository.find({
       where: { inventoryId: inventory.id },
       order: { createdAt: 'DESC' },
@@ -66,6 +101,7 @@ export class InventoryService {
 
   async restock(
     productVariantId: string,
+    place: StockPlace,
     quantity: number,
     actorUserId: string,
     reason?: string,
@@ -76,17 +112,29 @@ export class InventoryService {
     }
 
     return this.inTransaction(manager, async (em) => {
-      const inventory = await this.loadInventory(em, productVariantId);
-      await this.updateCounters(em, productVariantId, {
-        availableQuantity: 'available_quantity + :qty',
-      }, { qty: quantity });
-      await this.recordAdjustment(em, inventory.id, AdjustmentType.RESTOCK, quantity, actorUserId, reason);
-      return this.loadInventory(em, productVariantId);
+      const inventory = await this.loadInventory(em, productVariantId, place);
+      await this.updateCounters(
+        em,
+        productVariantId,
+        place,
+        { availableQuantity: 'available_quantity + :qty' },
+        { qty: quantity },
+      );
+      await this.recordAdjustment(
+        em,
+        inventory.id,
+        AdjustmentType.RESTOCK,
+        quantity,
+        actorUserId,
+        reason,
+      );
+      return this.loadInventory(em, productVariantId, place);
     });
   }
 
   async markDamaged(
     productVariantId: string,
+    place: StockPlace,
     quantity: number,
     actorUserId: string,
     reason?: string,
@@ -96,10 +144,11 @@ export class InventoryService {
     }
 
     return this.inTransaction(undefined, async (em) => {
-      const inventory = await this.loadInventory(em, productVariantId);
+      const inventory = await this.loadInventory(em, productVariantId, place);
       await this.updateCounters(
         em,
         productVariantId,
+        place,
         {
           availableQuantity: 'available_quantity - :qty',
           damagedQuantity: 'damaged_quantity + :qty',
@@ -110,14 +159,22 @@ export class InventoryService {
           message: 'Not enough available stock to mark as damaged',
         },
       );
-      await this.recordAdjustment(em, inventory.id, AdjustmentType.DAMAGE, -quantity, actorUserId, reason);
-      return this.loadInventory(em, productVariantId);
+      await this.recordAdjustment(
+        em,
+        inventory.id,
+        AdjustmentType.DAMAGE,
+        -quantity,
+        actorUserId,
+        reason,
+      );
+      return this.loadInventory(em, productVariantId, place);
     });
   }
 
   /** Records a returned item; `restock: true` puts it back in available stock, otherwise it's written off (mark it damaged separately if needed). */
   async recordReturn(
     productVariantId: string,
+    place: StockPlace,
     quantity: number,
     restock: boolean,
     actorUserId: string,
@@ -129,10 +186,10 @@ export class InventoryService {
     }
 
     return this.inTransaction(manager, async (em) => {
-      const inventory = await this.loadInventory(em, productVariantId);
+      const inventory = await this.loadInventory(em, productVariantId, place);
       const counters: CounterSet = { totalReturnedQuantity: 'total_returned_quantity + :qty' };
       if (restock) counters.availableQuantity = 'available_quantity + :qty';
-      await this.updateCounters(em, productVariantId, counters, { qty: quantity });
+      await this.updateCounters(em, productVariantId, place, counters, { qty: quantity });
       await this.recordAdjustment(
         em,
         inventory.id,
@@ -141,13 +198,14 @@ export class InventoryService {
         actorUserId,
         reason,
       );
-      return this.loadInventory(em, productVariantId);
+      return this.loadInventory(em, productVariantId, place);
     });
   }
 
   /** Arbitrary correction to available stock (e.g. after a physical stock-take). */
   async manualAdjustment(
     productVariantId: string,
+    place: StockPlace,
     quantityChange: number,
     actorUserId: string,
     reason: string,
@@ -157,10 +215,11 @@ export class InventoryService {
     }
 
     return this.inTransaction(undefined, async (em) => {
-      const inventory = await this.loadInventory(em, productVariantId);
+      const inventory = await this.loadInventory(em, productVariantId, place);
       await this.updateCounters(
         em,
         productVariantId,
+        place,
         { availableQuantity: 'available_quantity + :change' },
         { change: quantityChange },
         {
@@ -176,7 +235,7 @@ export class InventoryService {
         actorUserId,
         reason,
       );
-      return this.loadInventory(em, productVariantId);
+      return this.loadInventory(em, productVariantId, place);
     });
   }
 
@@ -189,6 +248,7 @@ export class InventoryService {
    */
   async voidSale(
     productVariantId: string,
+    place: StockPlace,
     quantity: number,
     actorUserId: string,
     reason?: string,
@@ -199,10 +259,11 @@ export class InventoryService {
     }
 
     return this.inTransaction(manager, async (em) => {
-      const inventory = await this.loadInventory(em, productVariantId);
+      const inventory = await this.loadInventory(em, productVariantId, place);
       await this.updateCounters(
         em,
         productVariantId,
+        place,
         {
           availableQuantity: 'available_quantity + :qty',
           totalSoldQuantity: 'GREATEST(total_sold_quantity - :qty, 0)',
@@ -217,13 +278,80 @@ export class InventoryService {
         actorUserId,
         reason,
       );
-      return this.loadInventory(em, productVariantId);
+      return this.loadInventory(em, productVariantId, place);
+    });
+  }
+
+  /** Moves available stock from one branch to another. Reserved and sold stock do not move. */
+  async transferStock(
+    productVariantId: string,
+    fromBranchId: string,
+    toBranchId: string,
+    quantity: number,
+    actorUserId: string,
+    reason?: string,
+  ): Promise<void> {
+    if (quantity <= 0) {
+      throw new BadRequestException('Quantity must be positive');
+    }
+    if (fromBranchId === toBranchId) {
+      throw new BadRequestException('Choose two different branches');
+    }
+
+    await this.dataSource.transaction(async (em) => {
+      const source = await this.loadInventory(em, productVariantId, fromBranchId);
+      await this.updateCounters(
+        em,
+        productVariantId,
+        fromBranchId,
+        { availableQuantity: 'available_quantity - :qty' },
+        { qty: quantity },
+        {
+          sql: 'available_quantity >= :qty',
+          message: 'Not enough available stock at the source branch',
+        },
+      );
+
+      // Insert-or-ignore: a destination with no row yet gets one, and a racing insert is harmless.
+      await em
+        .createQueryBuilder()
+        .insert()
+        .into(Inventory)
+        .values({ productVariantId, branchId: toBranchId })
+        .orIgnore()
+        .execute();
+      const destination = await this.loadInventory(em, productVariantId, toBranchId);
+      await this.updateCounters(
+        em,
+        productVariantId,
+        toBranchId,
+        { availableQuantity: 'available_quantity + :qty' },
+        { qty: quantity },
+      );
+
+      await this.recordAdjustment(
+        em,
+        source.id,
+        AdjustmentType.TRANSFER_OUT,
+        -quantity,
+        actorUserId,
+        reason,
+      );
+      await this.recordAdjustment(
+        em,
+        destination.id,
+        AdjustmentType.TRANSFER_IN,
+        quantity,
+        actorUserId,
+        reason,
+      );
     });
   }
 
   /** Holds stock for a limited time (e.g. an item added to a cart)  see StockReservation. */
   async reserve(
     productVariantId: string,
+    place: StockPlace,
     quantity: number,
     holdMinutes: number = DEFAULT_RESERVATION_HOLD_MINUTES,
     manager?: EntityManager,
@@ -233,10 +361,11 @@ export class InventoryService {
     }
 
     return this.inTransaction(manager, async (em) => {
-      const inventory = await this.loadInventory(em, productVariantId);
+      const inventory = await this.loadInventory(em, productVariantId, place);
       await this.updateCounters(
         em,
         productVariantId,
+        place,
         {
           availableQuantity: 'available_quantity - :qty',
           reservedQuantity: 'reserved_quantity + :qty',
@@ -252,11 +381,62 @@ export class InventoryService {
       return em.getRepository(StockReservation).save(
         em.getRepository(StockReservation).create({
           productVariantId,
+          branchId: place,
           quantity,
           status: ReservationStatus.ACTIVE,
           expiresAt: new Date(Date.now() + holdMinutes * 60_000),
         }),
       );
+    });
+  }
+
+  /**
+   * Holds stock for one order line, choosing the place to take it from: the main branch first, then
+   * the branch with the most stock. A place that runs short during the attempt is skipped, so two
+   * checkouts racing for the last units cannot both succeed.
+   */
+  async reserveForLine(
+    productVariantId: string,
+    quantity: number,
+    manager: EntityManager,
+    holdMinutes: number = DEFAULT_RESERVATION_HOLD_MINUTES,
+  ): Promise<StockReservation> {
+    if (quantity <= 0) {
+      throw new BadRequestException('Quantity must be positive');
+    }
+
+    return this.inTransaction(manager, async (em) => {
+      await this.expireStaleReservations(em, productVariantId);
+      const rows = await em.getRepository(Inventory).find({
+        where: { productVariantId },
+        relations: { branch: true },
+      });
+      const ranked = rankAllocationCandidates(
+        rows
+          .filter((row) => isPlaceActive(row.branch))
+          .map((row) => ({
+            branchId: row.branchId,
+            isPrimary: row.branch?.isPrimary ?? false,
+            availableQuantity: row.availableQuantity,
+          })),
+        quantity,
+      );
+
+      for (const candidate of ranked) {
+        try {
+          return await this.reserve(
+            productVariantId,
+            candidate.branchId,
+            quantity,
+            holdMinutes,
+            em,
+          );
+        } catch (error) {
+          // Another checkout took this place's stock first. Try the next place.
+          if (!(error instanceof BadRequestException)) throw error;
+        }
+      }
+      throw new BadRequestException('Not enough available stock to reserve');
     });
   }
 
@@ -281,11 +461,15 @@ export class InventoryService {
       }
 
       const inventory = await em.getRepository(Inventory).findOneOrFail({
-        where: { productVariantId: reservation.productVariantId },
+        where: {
+          productVariantId: reservation.productVariantId,
+          branchId: reservation.branchId ?? IsNull(),
+        },
       });
       await this.updateCounters(
         em,
         reservation.productVariantId,
+        reservation.branchId,
         {
           reservedQuantity: 'reserved_quantity - :qty',
           totalSoldQuantity: 'total_sold_quantity + :qty',
@@ -310,23 +494,31 @@ export class InventoryService {
     return manager ? work(manager) : this.dataSource.transaction(work);
   }
 
-  /** Loads the inventory row after sweeping this variant's expired holds back to stock. */
-  private async loadInventory(em: EntityManager, productVariantId: string): Promise<Inventory> {
+  /** Loads one stock row after sweeping this variant's expired holds back to stock. */
+  private async loadInventory(
+    em: EntityManager,
+    productVariantId: string,
+    place: StockPlace,
+  ): Promise<Inventory> {
     await this.expireStaleReservations(em, productVariantId);
-    const inventory = await em.getRepository(Inventory).findOne({ where: { productVariantId } });
+    const inventory = await em.getRepository(Inventory).findOne({
+      where: { productVariantId, branchId: place ?? IsNull() },
+    });
     if (!inventory) {
-      throw new NotFoundException('No inventory record for this variant');
+      throw new NotFoundException('No stock record for this variant at this location');
     }
     return inventory;
   }
 
   /**
-   * Applies counter changes as one UPDATE. `assignments` are SQL expressions over the current
-   * row, using named parameters from `params`. If `guard` is given and fails, nothing changes.
+   * Applies counter changes as one UPDATE to the row for this variant at this place. `assignments`
+   * are SQL expressions over the current row, using named parameters from `params`. If `guard` is
+   * given and fails, nothing changes.
    */
   private async updateCounters(
     em: EntityManager,
     productVariantId: string,
+    place: StockPlace,
     assignments: CounterSet,
     params: Record<string, number>,
     guard?: StockGuard,
@@ -339,6 +531,7 @@ export class InventoryService {
       .update(Inventory)
       .set(values)
       .where('product_variant_id = :productVariantId', { productVariantId })
+      .andWhere(place === null ? 'branch_id IS NULL' : 'branch_id = :place', { place })
       .setParameters(params);
     if (guard) {
       builder = builder.andWhere(guard.sql);
@@ -391,11 +584,15 @@ export class InventoryService {
     }
 
     const inventory = await em.getRepository(Inventory).findOneOrFail({
-      where: { productVariantId: reservation.productVariantId },
+      where: {
+        productVariantId: reservation.productVariantId,
+        branchId: reservation.branchId ?? IsNull(),
+      },
     });
     await this.updateCounters(
       em,
       reservation.productVariantId,
+      reservation.branchId,
       {
         availableQuantity: 'available_quantity + :qty',
         reservedQuantity: 'reserved_quantity - :qty',
@@ -411,8 +608,11 @@ export class InventoryService {
     );
   }
 
-  /** Sweeps this variant's expired-but-active holds back to available stock. */
-  private async expireStaleReservations(em: EntityManager, productVariantId: string): Promise<void> {
+  /** Sweeps this variant's expired-but-active holds back to available stock, at every place. */
+  private async expireStaleReservations(
+    em: EntityManager,
+    productVariantId: string,
+  ): Promise<void> {
     const expired = await em.getRepository(StockReservation).find({
       where: {
         productVariantId,
@@ -446,3 +646,7 @@ export class InventoryService {
     );
   }
 }
+
+/** Store-owned stock (no branch) is always active. A branch's stock counts only while the branch is active. */
+export const isPlaceActive = (branch: { status: VendorBranchStatus } | null | undefined): boolean =>
+  !branch || branch.status === VendorBranchStatus.ACTIVE;

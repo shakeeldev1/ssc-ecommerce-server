@@ -65,7 +65,9 @@ export class ProductChangeRequestsService {
       throw new BadRequestException('Product name must be at least 2 characters.');
     }
     if (diffProductChanges(product, changes).length === 0) {
-      throw new BadRequestException('These values already match the product, so there is nothing to request.');
+      throw new BadRequestException(
+        'These values already match the product, so there is nothing to request.',
+      );
     }
 
     const pending = await this.requestsRepository.findOne({
@@ -112,7 +114,10 @@ export class ProductChangeRequestsService {
   }
 
   /** Admin or the owning vendor: the request history for one product, newest first. */
-  async listForProduct(productId: string, actor: AuthenticatedUser): Promise<ProductChangeRequest[]> {
+  async listForProduct(
+    productId: string,
+    actor: AuthenticatedUser,
+  ): Promise<ProductChangeRequest[]> {
     const product = await this.findProductOrFail(productId);
     await this.assertCanView(product, actor);
     return this.requestsRepository.find({
@@ -143,7 +148,9 @@ export class ProductChangeRequestsService {
 
     await this.dataSource.transaction(async (manager) => {
       await this.markAnswered(manager, request, ProductChangeRequestStatus.ACCEPTED, actor, null);
-      await manager.getRepository(Product).update(request.productId, toColumnValues(request.proposedChanges));
+      await manager
+        .getRepository(Product)
+        .update(request.productId, toColumnValues(request.proposedChanges));
     });
 
     await this.auditLogService.record({
@@ -157,12 +164,22 @@ export class ProductChangeRequestsService {
   }
 
   /** Vendor: reject the request with a reason. The product is not changed. */
-  async reject(id: string, reason: string, actor: AuthenticatedUser): Promise<ProductChangeRequest> {
+  async reject(
+    id: string,
+    reason: string,
+    actor: AuthenticatedUser,
+  ): Promise<ProductChangeRequest> {
     const request = await this.findRequestOrFail(id);
     await this.assertVendorOwns(request.product, actor);
 
     await this.dataSource.transaction((manager) =>
-      this.markAnswered(manager, request, ProductChangeRequestStatus.REJECTED, actor, reason.trim()),
+      this.markAnswered(
+        manager,
+        request,
+        ProductChangeRequestStatus.REJECTED,
+        actor,
+        reason.trim(),
+      ),
     );
 
     await this.auditLogService.record({
@@ -207,17 +224,15 @@ export class ProductChangeRequestsService {
     actor: AuthenticatedUser,
     vendorResponse: string | null,
   ): Promise<void> {
-    const result = await manager
-      .getRepository(ProductChangeRequest)
-      .update(
-        { id: request.id, status: ProductChangeRequestStatus.PENDING },
-        {
-          status,
-          vendorResponse,
-          resolvedByUserId: actor.id,
-          resolvedAt: new Date(),
-        },
-      );
+    const result = await manager.getRepository(ProductChangeRequest).update(
+      { id: request.id, status: ProductChangeRequestStatus.PENDING },
+      {
+        status,
+        vendorResponse,
+        resolvedByUserId: actor.id,
+        resolvedAt: new Date(),
+      },
+    );
     if (!result.affected) {
       throw new ConflictException('This change request has already been answered.');
     }
@@ -229,13 +244,15 @@ export class ProductChangeRequestsService {
     return product;
   }
 
-  private async findRequestOrFail(id: string): Promise<ProductChangeRequest & { product: Product }> {
+  private async findRequestOrFail(
+    id: string,
+  ): Promise<ProductChangeRequest & { product: Product }> {
     const request = await this.requestsRepository.findOne({
       where: { id },
       relations: { product: true },
     });
     if (!request) throw new NotFoundException('Change request not found');
-    return request as ProductChangeRequest & { product: Product };
+    return request;
   }
 
   private async assertVendorOwns(product: Product, actor: AuthenticatedUser): Promise<void> {
@@ -252,6 +269,4 @@ export class ProductChangeRequestsService {
 }
 
 const isUniqueViolation = (error: unknown): boolean =>
-  typeof error === 'object' &&
-  error !== null &&
-  (error as { code?: string }).code === '23505';
+  typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505';

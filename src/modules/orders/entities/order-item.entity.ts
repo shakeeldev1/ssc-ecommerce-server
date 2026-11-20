@@ -9,6 +9,7 @@ import {
 } from 'typeorm';
 import { Order } from '@/modules/orders/entities/order.entity';
 import { OrderItemFulfillmentStatus } from '@/modules/orders/enums/order-item-fulfillment-status.enum';
+import { VendorBranch } from '@/modules/vendors/entities/vendor-branch.entity';
 
 const decimalTransformer = {
   to: (value?: number) => value,
@@ -40,6 +41,18 @@ export class OrderItem {
   @Index()
   @Column({ type: 'uuid', name: 'vendor_id', nullable: true })
   vendorId: string | null;
+
+  /**
+   * The vendor branch whose stock this line was taken from and which ships it. Null for store-owned
+   * lines. Snapshotted at checkout, like vendorId.
+   */
+  @Index('IDX_order_items_branch_id')
+  @Column({ type: 'uuid', name: 'branch_id', nullable: true })
+  branchId: string | null;
+
+  @ManyToOne(() => VendorBranch, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'branch_id', foreignKeyConstraintName: 'FK_order_items_branch' })
+  branch: VendorBranch | null;
 
   /** Snapshots below freeze the product as it was at purchase time, independent of later catalog edits. */
   @Column({ type: 'varchar', length: 255, name: 'product_name' })

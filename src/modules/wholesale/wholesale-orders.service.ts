@@ -125,14 +125,15 @@ export class WholesaleOrdersService {
       const taxAmount = taxBreakdown.totalTax;
       const totalAmount = roundMoney(subtotal + taxAmount);
 
+      const lineBranchIds = new Map<string, string | null>();
       for (const line of cart.lines) {
-        const reservation = await this.inventoryService.reserve(
+        const reservation = await this.inventoryService.reserveForLine(
           line.item.productVariantId,
           line.item.quantity,
-          undefined,
           em,
         );
         await this.inventoryService.consumeReservation(reservation.id, em);
+        lineBranchIds.set(line.item.id, reservation.branchId);
       }
 
       const isOnlinePaid = dto.paymentMethod === PaymentMethod.ONLINE_STUB;
@@ -169,6 +170,7 @@ export class WholesaleOrdersService {
           orderItems.create({
             orderId: order.id,
             productVariantId: line.item.productVariantId,
+            branchId: lineBranchIds.get(line.item.id) ?? null,
             productName: line.item.productVariant.product?.name ?? line.item.productVariant.sku,
             sku: line.item.productVariant.sku,
             variantAttributes: line.item.productVariant.attributes,
@@ -237,12 +239,7 @@ export class WholesaleOrdersService {
     }
     await this.assertVariantsPurchasable(em, [productVariantId]);
 
-    const reservation = await this.inventoryService.reserve(
-      productVariantId,
-      quantity,
-      undefined,
-      em,
-    );
+    const reservation = await this.inventoryService.reserveForLine(productVariantId, quantity, em);
     await this.inventoryService.consumeReservation(reservation.id, em);
 
     const isOnlinePaid = paymentMethod === PaymentMethod.ONLINE_STUB;
@@ -281,6 +278,7 @@ export class WholesaleOrdersService {
       orderItems.create({
         orderId: order.id,
         productVariantId,
+        branchId: reservation.branchId,
         productName: variant.product?.name ?? variant.sku,
         sku: variant.sku,
         variantAttributes: variant.attributes,
@@ -408,6 +406,7 @@ export class WholesaleOrdersService {
       for (const item of items) {
         await this.inventoryService.voidSale(
           item.productVariantId,
+          item.branchId,
           item.quantity,
           actorUserId,
           `Wholesale order ${order.orderNumber} cancelled`,
@@ -418,6 +417,7 @@ export class WholesaleOrdersService {
       for (const item of items) {
         await this.inventoryService.recordReturn(
           item.productVariantId,
+          item.branchId,
           item.quantity,
           restock,
           actorUserId,

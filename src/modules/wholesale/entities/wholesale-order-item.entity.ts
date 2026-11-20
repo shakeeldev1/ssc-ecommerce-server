@@ -7,6 +7,7 @@ import {
   ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import { VendorBranch } from '@/modules/vendors/entities/vendor-branch.entity';
 import { WholesaleOrder } from '@/modules/wholesale/entities/wholesale-order.entity';
 
 const decimalTransformer = {
@@ -30,6 +31,14 @@ export class WholesaleOrderItem {
   @Index()
   @Column({ type: 'uuid', name: 'product_variant_id' })
   productVariantId: string;
+
+  /** The branch that holds and ships this line. Null for store-owned products. */
+  @Column({ type: 'uuid', name: 'branch_id', nullable: true })
+  branchId: string | null;
+
+  @ManyToOne(() => VendorBranch, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'branch_id', foreignKeyConstraintName: 'FK_wholesale_order_items_branch' })
+  branch: VendorBranch | null;
 
   @Column({ type: 'varchar', length: 255, name: 'product_name' })
   productName: string;

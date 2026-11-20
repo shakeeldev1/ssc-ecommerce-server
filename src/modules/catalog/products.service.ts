@@ -51,10 +51,12 @@ import { InventoryService } from '@/modules/inventory/inventory.service';
 import { MediaService } from '@/modules/media/media.service';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 import { VendorsService } from '@/modules/vendors/vendors.service';
+import { VendorBranchesService } from '@/modules/vendors/vendor-branches.service';
+import { withStockSummary } from '@/modules/catalog/utils/storefront-product.util';
 import { RatingStats, ReviewsService } from '@/modules/reviews/reviews.service';
 
 const PRODUCT_RELATIONS = {
-  variants: { inventory: true },
+  variants: { inventories: { branch: true } },
   images: true,
   category: true,
   brand: true,
@@ -70,6 +72,7 @@ export class ProductsService {
     @InjectRepository(ProductImage)
     private readonly imagesRepository: Repository<ProductImage>,
     private readonly inventoryService: InventoryService,
+    private readonly vendorBranchesService: VendorBranchesService,
     private readonly mediaService: MediaService,
     private readonly vendorsService: VendorsService,
     private readonly auditLogService: AuditLogService,
@@ -152,7 +155,8 @@ export class ProductsService {
       .createQueryBuilder('product')
       .leftJoin('product.vendor', 'vendor')
       .leftJoinAndSelect('product.variants', 'variant')
-      .leftJoinAndSelect('variant.inventory', 'inventory')
+      .leftJoinAndSelect('variant.inventories', 'inventory')
+      .leftJoinAndSelect('inventory.branch', 'branch')
       .leftJoinAndSelect('product.images', 'image')
       .leftJoinAndSelect('product.category', 'category')
       .leftJoinAndSelect('product.brand', 'brand')
@@ -205,14 +209,18 @@ export class ProductsService {
 
   /** Admin: every product including inactive/draft listings, with the same filters as the public list. */
   /** Adds rating aggregates to one page of products with a single query (not one per product). */
-  private async attachRatingStats(products: Product[]): Promise<(Product & { ratingStats: RatingStats })[]> {
+  private async attachRatingStats(
+    products: Product[],
+  ): Promise<(Product & { ratingStats: RatingStats })[]> {
     const statsByProduct = await this.reviewsService.getRatingStatsForProducts(
       products.map((product) => product.id),
     );
-    return products.map((product) => ({
-      ...product,
-      ratingStats: statsByProduct.get(product.id) ?? { averageRating: 0, totalReviews: 0 },
-    }));
+    return products.map((product) =>
+      withStockSummary({
+        ...product,
+        ratingStats: statsByProduct.get(product.id) ?? { averageRating: 0, totalReviews: 0 },
+      }),
+    );
   }
 
   async listAll(query: ListProductsQueryDto): Promise<PaginatedResult<Product>> {
@@ -353,6 +361,7 @@ export class ProductsService {
   async setVariantStock(
     productId: string,
     variantId: string,
+    branchId: string | undefined,
     quantity: number,
     actor: AuthenticatedUser,
     reason?: string,
@@ -366,17 +375,37 @@ export class ProductsService {
       throw new NotFoundException('Product variant not found');
     }
 
-    const current = await this.inventoryService.getByVariantId(variantId);
+    const place = await this.stockPlaceFor(product, branchId);
+    const current = await this.inventoryService.getOrCreateByVariantId(variantId, place);
     const change = quantity - current.availableQuantity;
     if (change === 0) {
       return current;
     }
     return this.inventoryService.manualAdjustment(
       variantId,
+      place,
       change,
       actor.id,
       reason?.trim() || 'Stock count updated by vendor',
     );
+  }
+
+  /** Vendor products are stocked per branch, so a branch is required. Store products have no branch. */
+  private async stockPlaceFor(
+    product: Product,
+    branchId: string | undefined,
+  ): Promise<string | null> {
+    if (product.vendorId === null) {
+      if (branchId) {
+        throw new BadRequestException('Store products are stocked without a branch');
+      }
+      return null;
+    }
+    if (!branchId) {
+      throw new BadRequestException('Choose the branch this stock belongs to');
+    }
+    await this.vendorBranchesService.assertBranchOfVendor(branchId, product.vendorId);
+    return branchId;
   }
 
   private async transitionApproval(
@@ -450,11 +479,12 @@ export class ProductsService {
   /** A vendor's own catalogue, including inactive listings  not the public storefront view. */
   async listMine(actor: AuthenticatedUser): Promise<Product[]> {
     const vendorId = await this.vendorsService.getApprovedVendorIdForUser(actor.id);
-    return this.productsRepository.find({
+    const products = await this.productsRepository.find({
       where: { vendorId },
       relations: PRODUCT_RELATIONS,
       order: { createdAt: 'DESC' },
     });
+    return products.map(withStockSummary);
   }
 
   async findOrFail(id: string): Promise<Product> {
@@ -493,7 +523,7 @@ export class ProductsService {
         bankName: '',
       };
     }
-    return product;
+    return withStockSummary(product);
   }
 
   async findPublicOrFail(id: string): Promise<Product> {
@@ -527,7 +557,11 @@ export class ProductsService {
         wholesaleMoq: dto.wholesaleMoq ?? null,
       }),
     );
-    await this.inventoryService.initializeForVariant(variant.id);
+    // Vendor stock starts in the vendor's main branch; store stock has no branch.
+    const place = product.vendorId
+      ? await this.vendorBranchesService.primaryBranchIdFor(product.vendorId)
+      : null;
+    await this.inventoryService.initializeForVariant(variant.id, place);
 
     return variant;
   }

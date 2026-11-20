@@ -9,6 +9,7 @@ import {
 } from 'typeorm';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { ReservationStatus } from '@/modules/inventory/enums/reservation-status.enum';
+import { VendorBranch } from '@/modules/vendors/entities/vendor-branch.entity';
 
 /** A temporary stock hold (e.g. an item sitting in a cart) that auto-expires if not consumed. */
 @Entity('stock_reservations')
@@ -23,6 +24,14 @@ export class StockReservation {
   @ManyToOne(() => ProductVariant, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'product_variant_id' })
   productVariant: ProductVariant;
+
+  /** The branch whose stock is held. Null for store-owned variants. */
+  @Column({ type: 'uuid', name: 'branch_id', nullable: true })
+  branchId: string | null;
+
+  @ManyToOne(() => VendorBranch, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'branch_id', foreignKeyConstraintName: 'FK_stock_reservations_branch' })
+  branch: VendorBranch | null;
 
   @Column({ type: 'int' })
   quantity: number;

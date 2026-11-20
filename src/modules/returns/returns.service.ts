@@ -242,6 +242,7 @@ export class ReturnsService {
     await this.dataSource.transaction(async (em) => {
       await this.inventoryService.recordReturn(
         line.productVariantId,
+        line.branchId,
         line.quantity,
         restock,
         actorUserId,
@@ -249,10 +250,10 @@ export class ReturnsService {
         em,
       );
 
-      const reservation = await this.inventoryService.reserve(
+      // The replacement is filled from whichever branch holds it, like a new order line.
+      const reservation = await this.inventoryService.reserveForLine(
         request.replacementVariantId as string,
         line.quantity,
-        undefined,
         em,
       );
       await this.inventoryService.consumeReservation(reservation.id, em);

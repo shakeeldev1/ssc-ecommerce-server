@@ -6,4 +6,6 @@ export enum AdjustmentType {
   SALE = 'sale',
   RETURN = 'return',
   MANUAL_CORRECTION = 'manual_correction',
+  TRANSFER_OUT = 'transfer_out',
+  TRANSFER_IN = 'transfer_in',
 }

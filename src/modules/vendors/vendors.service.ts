@@ -115,7 +115,9 @@ export class VendorsService {
       action: 'vendor.profile_updated',
       entityName: 'Vendor',
       entityId: vendor.id,
-      previousValue: Object.fromEntries(Object.keys(dto).map((field) => [field, previous[field] ?? null])),
+      previousValue: Object.fromEntries(
+        Object.keys(dto).map((field) => [field, previous[field] ?? null]),
+      ),
       newValue: { ...dto },
     });
     return this.getForUser(userId);

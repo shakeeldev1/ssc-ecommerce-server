@@ -263,14 +263,16 @@ export class OrdersService {
     const totalAmount = roundMoney(Math.max(0, taxableAmount + shippingAmount + taxAmount));
 
     // Any shortfall throws here and the whole transaction rolls back, so no partial stock is kept.
+    // Each line is filled from the branch that holds it; the branch is kept on the order line.
+    const lineBranchIds = new Map<string, string | null>();
     for (const item of cart.items) {
-      const reservation = await this.inventoryService.reserve(
+      const reservation = await this.inventoryService.reserveForLine(
         item.productVariantId,
         item.quantity,
-        undefined,
         em,
       );
       await this.inventoryService.consumeReservation(reservation.id, em);
+      lineBranchIds.set(item.id, reservation.branchId);
     }
 
     const isOnlinePaid = dto.paymentMethod === PaymentMethod.ONLINE_STUB;
@@ -329,6 +331,7 @@ export class OrdersService {
           orderId: order.id,
           productVariantId: item.productVariantId,
           vendorId: item.productVariant.product?.vendorId ?? null,
+          branchId: lineBranchIds.get(item.id) ?? null,
           productName: item.productVariant.product?.name ?? item.productVariant.sku,
           sku: item.productVariant.sku,
           variantAttributes: item.productVariant.attributes,
@@ -975,6 +978,7 @@ export class OrdersService {
       for (const item of items) {
         await this.inventoryService.voidSale(
           item.productVariantId,
+          item.branchId,
           item.quantity,
           actorUserId,
           `Order ${order.orderNumber} cancelled`,
@@ -987,6 +991,7 @@ export class OrdersService {
       for (const item of items) {
         await this.inventoryService.recordReturn(
           item.productVariantId,
+          item.branchId,
           item.quantity,
           restock,
           actorUserId,
