@@ -10,6 +10,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { escapeLike } from '@/common/utils/escape-like.util';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
+import { OrderListRow } from '@/modules/orders/interfaces/order-list-row.interface';
+import { DAY_MS, pakistanDayStart } from '@/modules/orders/utils/pakistan-day.util';
 import { Configuration } from '@/config/configuration';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { Product } from '@/modules/catalog/entities/product.entity';
@@ -24,7 +26,11 @@ import { CommissionService } from '@/modules/commission/commission.service';
 import { CommissionChannel } from '@/modules/commission/enums/commission-channel.enum';
 import { CouponsService } from '@/modules/coupons/coupons.service';
 import { CheckoutDto } from '@/modules/orders/dto/checkout.dto';
-import { ListOrdersQueryDto } from '@/modules/orders/dto/list-orders-query.dto';
+import {
+  ListOrdersQueryDto,
+  OrderScope,
+  OrderSort,
+} from '@/modules/orders/dto/list-orders-query.dto';
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
 import { OrderStatusHistory } from '@/modules/orders/entities/order-status-history.entity';
 import { Order } from '@/modules/orders/entities/order.entity';
@@ -372,7 +378,12 @@ export class OrdersService {
     return { items, total, page, limit };
   }
 
-  async listAll(query: ListOrdersQueryDto): Promise<PaginatedResult<Order>> {
+  /**
+   * Super admin order list. Each order is returned with how many of its lines are store-owned and how
+   * many belong to vendors, so mixed orders are clear. The scope filter keeps only orders that have at
+   * least one line in that scope.
+   */
+  async listAll(query: ListOrdersQueryDto): Promise<PaginatedResult<OrderListRow>> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const builder = this.ordersRepository
@@ -380,8 +391,14 @@ export class OrdersService {
       .leftJoinAndSelect('order.items', 'items')
       .leftJoinAndSelect('order.statusHistory', 'statusHistory')
       .leftJoin('users', 'user', 'user.id = order.user_id')
-      .where(query.status ? 'order.status = :status' : '1 = 1', { status: query.status });
+      .where('1 = 1');
 
+    if (query.status) builder.andWhere('order.status = :status', { status: query.status });
+    if (query.paymentStatus) {
+      builder.andWhere('order.payment_status = :paymentStatus', {
+        paymentStatus: query.paymentStatus,
+      });
+    }
     if (query.search?.trim()) {
       const search = `%${escapeLike(query.search.trim().toLowerCase())}%`;
       builder.andWhere(
@@ -390,11 +407,61 @@ export class OrdersService {
       );
     }
 
-    const [items, total] = await builder
-      .orderBy('order.created_at', 'DESC')
+    const scope = query.scope ?? OrderScope.ALL;
+    if (scope === OrderScope.STORE) {
+      builder.andWhere(
+        'EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = order.id AND oi.vendor_id IS NULL)',
+      );
+    } else if (scope === OrderScope.VENDOR) {
+      if (query.vendorId) {
+        builder.andWhere(
+          'EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = order.id AND oi.vendor_id = :vendorId)',
+          { vendorId: query.vendorId },
+        );
+      } else {
+        builder.andWhere(
+          'EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = order.id AND oi.vendor_id IS NOT NULL)',
+        );
+      }
+    }
+
+    // Dates are Pakistan calendar days: from the start of "from" up to the end of "to".
+    if (query.from)
+      builder.andWhere('order.created_at >= :from', { from: pakistanDayStart(query.from) });
+    if (query.to) {
+      builder.andWhere('order.created_at < :to', {
+        to: new Date(pakistanDayStart(query.to).getTime() + DAY_MS),
+      });
+    }
+
+    switch (query.sort ?? OrderSort.NEWEST) {
+      case OrderSort.OLDEST:
+        builder.orderBy('order.created_at', 'ASC');
+        break;
+      case OrderSort.TOTAL_DESC:
+        builder.orderBy('order.total_amount', 'DESC');
+        break;
+      case OrderSort.TOTAL_ASC:
+        builder.orderBy('order.total_amount', 'ASC');
+        break;
+      default:
+        builder.orderBy('order.created_at', 'DESC');
+    }
+    builder.addOrderBy('order.id', 'DESC');
+
+    const [orders, total] = await builder
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
+
+    const items: OrderListRow[] = orders.map((order) => {
+      const storeLineCount = order.items.filter((item) => item.vendorId === null).length;
+      return {
+        ...order,
+        storeLineCount,
+        vendorLineCount: order.items.length - storeLineCount,
+      };
+    });
     return { items, total, page, limit };
   }
 
