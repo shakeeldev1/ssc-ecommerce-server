@@ -77,7 +77,7 @@ export interface EmailConfig {
   /** `console` only logs codes (development); `resend` delivers through the Resend HTTP API. */
   provider: 'console' | 'resend';
   apiKey: string;
-  /** Sender address, e.g. `SSC <no-reply@yourdomain.com>`. Must be on a verified domain. */
+  /** Sender address, e.g. `SS <no-reply@yourdomain.com>`. Must be on a verified domain. */
   from: string;
 }
 
@@ -107,7 +107,7 @@ export default (): Configuration => ({
     port: parseInt(process.env.PORT ?? '3000', 10),
     apiPrefix: process.env.API_PREFIX ?? 'api',
     corsOrigins: (
-      process.env.CORS_ORIGIN ?? 'http://localhost:5173,https://ssc-e-commerce.vercel.app'
+      process.env.CORS_ORIGIN ?? 'http://localhost:5173,https://SS-e-commerce.vercel.app'
     )
       .split(',')
       .map((origin) => origin.trim())
@@ -120,7 +120,7 @@ export default (): Configuration => ({
     port: parseInt(process.env.DB_PORT ?? '5432', 10),
     username: process.env.DB_USERNAME ?? 'postgres',
     password: process.env.DB_PASSWORD ?? '',
-    name: process.env.DB_NAME ?? 'ssc_db',
+    name: process.env.DB_NAME ?? 'SS_db',
     synchronize: process.env.DB_SYNCHRONIZE === 'true',
     logging: process.env.DB_LOGGING === 'true',
     ssl: process.env.DB_SSL

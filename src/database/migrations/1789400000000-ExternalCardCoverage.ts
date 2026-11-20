@@ -3,7 +3,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Stores the EFU takaful product variant (1–10) and derived coverage amount
  * (variant × 100,000 PKR) synced from the issuer (studentsmartcardpk.com), so
- * the SSC smart card can display the holder's coverage. Nullable  older cards
+ * the SS smart card can display the holder's coverage. Nullable  older cards
  * and pre-coverage holders simply have no value.
  */
 export class ExternalCardCoverage1789400000000 implements MigrationInterface {

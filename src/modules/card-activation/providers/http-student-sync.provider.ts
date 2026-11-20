@@ -15,7 +15,7 @@ import {
 } from '@/modules/card-activation/interfaces/student-sync-provider.interface';
 import { ExternalHolderType } from '@/modules/students/enums/external-holder-type.enum';
 
-/** Maps the issuer's holder type to SSC's. Unknown values fall back to student, as before. */
+/** Maps the issuer's holder type to SS's. Unknown values fall back to student, as before. */
 function toExternalHolderType(value: string): ExternalHolderType {
   if (value === 'individual') return ExternalHolderType.INDIVIDUAL;
   if (value === 'employee') return ExternalHolderType.EMPLOYEE;
@@ -73,7 +73,7 @@ const REQUEST_TIMEOUT_MS = 15_000;
  * system's own "/api/v1" prefix (e.g. https://api.studentsmartcardpk.com/api/v1).
  *
  * OTP calls go to the API-key-protected `/integrations/ecommerce/...`
- * endpoints (not per-IP throttled, since every SSC user shares SSC's server
+ * endpoints (not per-IP throttled, since every SS user shares SS's server
  * IP). If the external system hasn't been upgraded yet (404 on those
  * routes), it falls back to the older public `/cards/...` endpoints.
  */
@@ -179,7 +179,7 @@ export class HttpStudentSyncProvider implements StudentSyncProvider {
     const holderType = toExternalHolderType(body.holderType);
     // School fields belong to student cards only. Individual and employee cards
     // carry the personal fields instead.
-    const isSchool = holderType === ExternalHolderType.STUDENT;
+    const iSShool = holderType === ExternalHolderType.STUDENT;
 
     return {
       cardNumber: body.cardNumber,
@@ -190,33 +190,33 @@ export class HttpStudentSyncProvider implements StudentSyncProvider {
       dateOfBirth: body.dateOfBirth,
       gender: body.gender,
       photoUrl: body.photoUrl,
-      institutionName: isSchool ? body.institutionName : null,
-      className: isSchool ? body.className : null,
+      institutionName: iSShool ? body.institutionName : null,
+      className: iSShool ? body.className : null,
       issuedAt: body.issuedAt ?? null,
       expiresAt: body.expiresAt ?? null,
       issuerExpired: body.cardStatus === 'expired',
       holderId: body.holderId ?? null,
       province: body.province ?? null,
       district: body.district ?? null,
-      institutionLogoUrl: isSchool ? (body.institutionLogoUrl ?? null) : null,
-      sectionName: isSchool ? (body.sectionName ?? null) : null,
-      rollNumber: isSchool ? (body.rollNumber ?? null) : null,
+      institutionLogoUrl: iSShool ? (body.institutionLogoUrl ?? null) : null,
+      sectionName: iSShool ? (body.sectionName ?? null) : null,
+      rollNumber: iSShool ? (body.rollNumber ?? null) : null,
       productVariant: body.productVariant ?? null,
       coverageAmount: body.coverageAmount ?? null,
       fatherName: body.fatherName ?? null,
-      bFormNumber: isSchool ? (body.bFormNumber ?? null) : null,
-      cnicNumber: isSchool ? null : (body.cnicNumber ?? null),
+      bFormNumber: iSShool ? (body.bFormNumber ?? null) : null,
+      cnicNumber: iSShool ? null : (body.cnicNumber ?? null),
       address: body.address ?? null,
       city: body.city ?? null,
-      guardianName: isSchool ? (body.guardianName ?? null) : null,
-      guardianRelationship: isSchool ? (body.guardianRelationship ?? null) : null,
-      guardianMobile: isSchool ? (body.guardianMobile ?? null) : null,
-      nomineeName: isSchool ? null : (body.nomineeName ?? null),
-      nomineeRelationship: isSchool ? null : (body.nomineeRelationship ?? null),
-      nomineeMobile: isSchool ? null : (body.nomineeMobile ?? null),
-      institutionAddress: isSchool ? (body.institutionAddress ?? null) : null,
-      institutionCity: isSchool ? (body.institutionCity ?? null) : null,
-      institutionContact: isSchool ? (body.institutionContact ?? null) : null,
+      guardianName: iSShool ? (body.guardianName ?? null) : null,
+      guardianRelationship: iSShool ? (body.guardianRelationship ?? null) : null,
+      guardianMobile: iSShool ? (body.guardianMobile ?? null) : null,
+      nomineeName: iSShool ? null : (body.nomineeName ?? null),
+      nomineeRelationship: iSShool ? null : (body.nomineeRelationship ?? null),
+      nomineeMobile: iSShool ? null : (body.nomineeMobile ?? null),
+      institutionAddress: iSShool ? (body.institutionAddress ?? null) : null,
+      institutionCity: iSShool ? (body.institutionCity ?? null) : null,
+      institutionContact: iSShool ? (body.institutionContact ?? null) : null,
     };
   }
 

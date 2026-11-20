@@ -58,7 +58,7 @@ export async function startTestServer(): Promise<void> {
       ALLOW_PAYMENT_STUB: 'true',
       // Pin the seed super admin to the credentials in test/utils/auth-helpers.ts,
       // so tests do not depend on whatever admin the local .env seeds.
-      SEED_SUPER_ADMIN_EMAIL: 'admin@ssc.local',
+      SEED_SUPER_ADMIN_EMAIL: 'admin@SS.local',
       SEED_SUPER_ADMIN_PASSWORD: 'SuperAdmin@123',
       // Tests expect uploads to report "not configured" (503). Blank credentials keep that
       // deterministic regardless of the real Cloudinary account in .env.

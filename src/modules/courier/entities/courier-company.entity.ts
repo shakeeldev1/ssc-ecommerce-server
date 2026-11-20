@@ -7,7 +7,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
-/** A courier company that carries SSCP parcels. Its API connection, if any, is added per company later. */
+/** A courier company that carries SSP parcels. Its API connection, if any, is added per company later. */
 @Entity('courier_companies')
 export class CourierCompany {
   @PrimaryGeneratedColumn('uuid')

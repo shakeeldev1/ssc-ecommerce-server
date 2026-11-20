@@ -10,7 +10,7 @@ const okResponse = () => new Response('{"id":"msg_1"}', { status: 200 });
 describe('ResendOtpProvider', () => {
   it('posts the code to the recipient through the Resend API', async () => {
     const fetchImpl = vi.fn(async () => okResponse());
-    const provider = new ResendOtpProvider('re_key', 'SSC <no-reply@example.com>', fetchImpl);
+    const provider = new ResendOtpProvider('re_key', 'SS <no-reply@example.com>', fetchImpl);
 
     await provider.send('student@example.com', '123456', OtpPurpose.EMAIL_VERIFICATION);
 
@@ -20,13 +20,13 @@ describe('ResendOtpProvider', () => {
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer re_key');
     const body = JSON.parse(init.body as string);
     expect(body.to).toEqual(['student@example.com']);
-    expect(body.from).toBe('SSC <no-reply@example.com>');
+    expect(body.from).toBe('SS <no-reply@example.com>');
     expect(body.text).toContain('123456');
   });
 
   it('uses purpose-specific wording for password reset', async () => {
     const fetchImpl = vi.fn(async () => okResponse());
-    const provider = new ResendOtpProvider('re_key', 'SSC <no-reply@example.com>', fetchImpl);
+    const provider = new ResendOtpProvider('re_key', 'SS <no-reply@example.com>', fetchImpl);
 
     await provider.send('student@example.com', '654321', OtpPurpose.PASSWORD_RESET);
 
@@ -36,7 +36,7 @@ describe('ResendOtpProvider', () => {
 
   it('turns a rejected request into a generic 503 without echoing the provider body', async () => {
     const fetchImpl = vi.fn(async () => new Response('secret account detail', { status: 422 }));
-    const provider = new ResendOtpProvider('re_key', 'SSC <no-reply@example.com>', fetchImpl);
+    const provider = new ResendOtpProvider('re_key', 'SS <no-reply@example.com>', fetchImpl);
 
     const error = await provider
       .send('student@example.com', '123456', OtpPurpose.EMAIL_VERIFICATION)
@@ -51,7 +51,7 @@ describe('ResendOtpProvider', () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError('fetch failed');
     });
-    const provider = new ResendOtpProvider('re_key', 'SSC <no-reply@example.com>', fetchImpl);
+    const provider = new ResendOtpProvider('re_key', 'SS <no-reply@example.com>', fetchImpl);
 
     await expect(
       provider.send('student@example.com', '123456', OtpPurpose.EMAIL_VERIFICATION),
@@ -60,7 +60,7 @@ describe('ResendOtpProvider', () => {
 
   it('refuses to send a code to a non-email identifier', async () => {
     const fetchImpl = vi.fn(async () => okResponse());
-    const provider = new ResendOtpProvider('re_key', 'SSC <no-reply@example.com>', fetchImpl);
+    const provider = new ResendOtpProvider('re_key', 'SS <no-reply@example.com>', fetchImpl);
 
     await expect(
       provider.send('+923001234567', '123456', OtpPurpose.EMAIL_VERIFICATION),
@@ -71,7 +71,7 @@ describe('ResendOtpProvider', () => {
 
 describe('createOtpProvider', () => {
   const console_ = { provider: 'console' as const, apiKey: '', from: '' };
-  const resend = { provider: 'resend' as const, apiKey: 're_key', from: 'SSC <no-reply@example.com>' };
+  const resend = { provider: 'resend' as const, apiKey: 're_key', from: 'SS <no-reply@example.com>' };
 
   it('uses the console provider in development', () => {
     expect(createOtpProvider(console_, 'development')).toBeInstanceOf(ConsoleOtpProvider);

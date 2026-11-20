@@ -7,7 +7,7 @@ const baseEnv = (overrides: Record<string, string> = {}): Record<string, string>
   DB_HOST: 'db.example.com',
   DB_USERNAME: 'user',
   DB_PASSWORD: 'pass',
-  DB_NAME: 'ssc',
+  DB_NAME: 'SS',
   JWT_ACCESS_SECRET: STRONG_SECRET,
   JWT_REFRESH_SECRET: `${STRONG_SECRET}-refresh`,
   ...overrides,

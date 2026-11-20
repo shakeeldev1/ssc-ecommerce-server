@@ -56,7 +56,7 @@ def login(email):
 owner = login("owner@cafe.test")
 staff = login("staff@cafe.test")
 student = login("student@test.test")
-admin = login("admin@ssc.test")
+admin = login("admin@SS.test")
 
 status_b, branches_resp = call("GET", "/partner/branches", owner)
 for branch in data_of(branches_resp):

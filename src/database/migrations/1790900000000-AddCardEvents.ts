@@ -3,7 +3,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Card status events from the card system:
  *  - processed_card_events: one row per applied event ID (duplicate protection).
- *  - card_status_corrections: audit trail of statuses SSC changed on the card
+ *  - card_status_corrections: audit trail of statuses SS changed on the card
  *    system's word (pushed events and the daily reconciliation).
  * Additive only: two new tables, no existing data touched.
  */

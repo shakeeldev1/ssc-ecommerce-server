@@ -6,7 +6,7 @@ interface AuthTokensResponse {
 }
 
 /** Matches server/.env SEED_SUPER_ADMIN_EMAIL / SEED_SUPER_ADMIN_PASSWORD (dev/test only). */
-export const SEED_SUPER_ADMIN_EMAIL = 'admin@ssc.local';
+export const SEED_SUPER_ADMIN_EMAIL = 'admin@SS.local';
 export const SEED_SUPER_ADMIN_PASSWORD = 'SuperAdmin@123';
 
 export async function registerAndVerifyStudent(

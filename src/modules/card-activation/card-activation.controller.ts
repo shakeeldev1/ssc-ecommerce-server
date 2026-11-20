@@ -30,7 +30,7 @@ export class CardActivationController {
   @Post('card-activation/verify')
   @ApiOperation({
     summary:
-      'Verify a card OTP, create a new SSC account for the holder, and log them in. ' +
+      'Verify a card OTP, create a new SS account for the holder, and log them in. ' +
       'Call POST /auth/set-password next with the returned access token.',
   })
   verify(@Body() dto: VerifyCardActivationDto, @Req() request: Request): Promise<AuthTokensDto> {
@@ -52,7 +52,7 @@ export class CardActivationController {
   @ApiOperation({
     summary:
       'Refresh the current card from the issuer (status, validity dates, school, class, roll number, logo). ' +
-      'Card validity is set by the issuing system; SSC cannot extend it on its own.',
+      'Card validity is set by the issuing system; SS cannot extend it on its own.',
   })
   renew(@CurrentUser() user: AuthenticatedUser): Promise<SmartCard> {
     return this.cardActivationService.refreshFromIssuer(user.id);

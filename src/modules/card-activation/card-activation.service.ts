@@ -47,7 +47,7 @@ export class CardActivationService {
   }
 
   /**
-   * Unauthenticated flow: verifying a card creates a brand-new SSC account
+   * Unauthenticated flow: verifying a card creates a brand-new SS account
    * and logs the holder in immediately (the OTP already proved their
    * identity, and requiring a password up front would mean either a second
    * email round-trip or blocking on it). The account gets an unusable
@@ -70,7 +70,7 @@ export class CardActivationService {
     // used-up code and a confusing error.
     if (await this.smartCardsService.findByCardNumber(normalized)) {
       throw new ConflictException(
-        'This card is already activated on SSC. Sign in to your account instead.',
+        'This card is already activated on SS. Sign in to your account instead.',
       );
     }
 
@@ -84,7 +84,7 @@ export class CardActivationService {
 
     if (await this.usersService.findByEmail(externalProfile.email)) {
       throw new ConflictException(
-        `An SSC account with ${externalProfile.email} already exists. Sign in to it (use "Forgot password" if needed), then add your card from Account → Smart Card.`,
+        `An SS account with ${externalProfile.email} already exists. Sign in to it (use "Forgot password" if needed), then add your card from Account → Smart Card.`,
       );
     }
 
@@ -128,7 +128,7 @@ export class CardActivationService {
     return this.authService.issueTokensForUser(user);
   }
 
-  /** Authenticated flow: an existing SSC user links (or re-links) a card to their own account. */
+  /** Authenticated flow: an existing SS user links (or re-links) a card to their own account. */
   async linkToCurrentUser(userId: string, cardNumber: string, code: string): Promise<SmartCard> {
     const normalized = normalizeCardNumber(cardNumber);
     const externalProfile = await this.verifyAndFetchProfile(normalized, code);
@@ -150,7 +150,7 @@ export class CardActivationService {
    * Re-reads the current card from the issuer and mirrors its status,
    * validity dates and holder details (e.g. after the school updated the
    * roll number or logo, or the issuer renewed/suspended the card).
-   * Exposed as "renew"  SSC can't extend a card itself.
+   * Exposed as "renew"  SS can't extend a card itself.
    */
   async refreshFromIssuer(userId: string): Promise<SmartCard> {
     const card = await this.smartCardsService.getCurrentCard(userId);

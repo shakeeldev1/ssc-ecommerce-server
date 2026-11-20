@@ -15,12 +15,12 @@ const messageFor = (code: string, purpose: OtpPurpose): { subject: string; text:
   switch (purpose) {
     case OtpPurpose.EMAIL_VERIFICATION:
       return {
-        subject: 'Your SSC verification code',
+        subject: 'Your SS verification code',
         text: `Your verification code is ${code}. ${expiry}\n\n${ignore}`,
       };
     case OtpPurpose.PASSWORD_RESET:
       return {
-        subject: 'Reset your SSC password',
+        subject: 'Reset your SS password',
         text: `Your password reset code is ${code}. ${expiry}\n\n${ignore}`,
       };
     default:

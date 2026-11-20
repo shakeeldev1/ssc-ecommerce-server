@@ -46,8 +46,8 @@ def login(email):
 
 student = login("student@test.test")
 other = login("other@test.test")
-agent = login("support@ssc.test")
-noperm = login("noperm@ssc.test")
+agent = login("support@SS.test")
+noperm = login("noperm@SS.test")
 
 # 1. A student opens a ticket; cannot set urgent priority.
 s, r = call("POST", "/support/tickets", student, {

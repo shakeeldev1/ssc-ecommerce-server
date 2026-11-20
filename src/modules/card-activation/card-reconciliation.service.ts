@@ -21,11 +21,11 @@ const PAUSE_BETWEEN_CARDS_MS = 200;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Daily check that SSC's copy of every live card matches the card system.
- * The card system owns status, so SSC is set to what the card system reports.
+ * Daily check that SS's copy of every live card matches the card system.
+ * The card system owns status, so SS is set to what the card system reports.
  * Every correction is recorded for admin review.
  *
- * Runs only when the card system is configured. Pushed events normally keep SSC
+ * Runs only when the card system is configured. Pushed events normally keep SS
  * current; this job catches anything an event missed.
  */
 @Injectable()
@@ -81,7 +81,7 @@ export class CardReconciliationService implements OnModuleInit, OnModuleDestroy 
     }
   }
 
-  /** Compares every live SSC card with the card system and corrects SSC where they differ. */
+  /** Compares every live SS card with the card system and corrects SS where they differ. */
   async reconcile(): Promise<{ checked: number; corrected: number }> {
     if (this.running) return { checked: 0, corrected: 0 };
     this.running = true;

@@ -85,7 +85,7 @@ export class Shipment {
   })
   codAmount: number;
 
-  /** Cash already remitted to SSCP for this shipment, across all remittances. */
+  /** Cash already remitted to SSP for this shipment, across all remittances. */
   @Column({
     type: 'numeric',
     precision: 12,

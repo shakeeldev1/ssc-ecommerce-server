@@ -10,7 +10,7 @@ VALUES
  ('a0000000-0000-4000-8000-000000000001', 'owner@cafe.test',   :'pwhash', 'Cafe Owner',   'partner',     'active', true, true),
  ('a0000000-0000-4000-8000-000000000002', 'staff@cafe.test',   :'pwhash', 'Cafe Staff',   'partner',     'active', true, true),
  ('a0000000-0000-4000-8000-000000000003', 'student@test.test', :'pwhash', 'Test Student',  'student',     'active', true, true),
- ('a0000000-0000-4000-8000-000000000004', 'admin@ssc.test',    :'pwhash', 'Store Admin',  'super_admin', 'active', true, true);
+ ('a0000000-0000-4000-8000-000000000004', 'admin@SS.test',    :'pwhash', 'Store Admin',  'super_admin', 'active', true, true);
 
 INSERT INTO partners (id, business_name, business_type, province, region, district, tehsil, place, address_line,
   public_phone, public_email, owner_full_name, owner_cnic, owner_mobile, discount_percent, commission_percent, status, approved_at)

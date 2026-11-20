@@ -35,8 +35,8 @@ export type CardEventOutcome = 'applied' | 'duplicate' | 'ignored';
  * Applies status events pushed by the card system (the issuer owns status).
  *
  * Each event is checked for a valid signature and a fresh timestamp, and
- * applied at most once (by event ID). A card SSC does not hold is acknowledged
- * and ignored, since not every issued card is activated on SSC.
+ * applied at most once (by event ID). A card SS does not hold is acknowledged
+ * and ignored, since not every issued card is activated on SS.
  */
 @Injectable()
 export class CardEventsService {
@@ -106,7 +106,7 @@ export class CardEventsService {
       const clash = await this.cardsRepository.findOne({ where: { cardNumber: event.cardNumber } });
       if (clash && clash.id !== card.id) {
         this.logger.error(
-          `Card ${event.cardNumber} already exists on SSC; reissue of ${card.cardNumber} not applied`,
+          `Card ${event.cardNumber} already exists on SS; reissue of ${card.cardNumber} not applied`,
         );
         return 'ignored';
       }

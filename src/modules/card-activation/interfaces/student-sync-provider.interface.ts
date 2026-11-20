@@ -32,7 +32,7 @@ export interface ExternalCardProfile {
   /** EFU takaful product variant (1–10) and derived coverage (PKR). */
   productVariant: number | null;
   coverageAmount: number | null;
-  // Extended cardholder details, so SSC can render the full physical card face
+  // Extended cardholder details, so SS can render the full physical card face
   // identically to the issuer. All optional; school-only fields are null for
   // individuals and vice-versa.
   fatherName: string | null;
@@ -60,7 +60,7 @@ export interface ExternalCardProfile {
 /**
  * Talks to the external Student Smart Card system
  * (see EXTERNAL_INTEGRATION_SPEC.md) to verify a physical card and pull the
- * holder's profile. Cards are issued and owned by that system  SSC never
+ * holder's profile. Cards are issued and owned by that system  SS never
  * generates its own card numbers.
  */
 export interface StudentSyncProvider {

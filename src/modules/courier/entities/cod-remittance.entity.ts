@@ -16,7 +16,7 @@ const decimalTransformer = {
   from: (value?: string) => (value === undefined || value === null ? value : parseFloat(value)),
 };
 
-/** Cash a courier has paid over to SSCP. It is split across the shipments it settles. */
+/** Cash a courier has paid over to SSP. It is split across the shipments it settles. */
 @Entity('cod_remittances')
 export class CodRemittance {
   @PrimaryGeneratedColumn('uuid')

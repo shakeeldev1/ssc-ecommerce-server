@@ -58,7 +58,7 @@ export class SmartCardsService {
    * Activates (or, if one already exists, re-issues) a smart card using a
    * card number issued by the external Student Smart Card system  see
    * EXTERNAL_INTEGRATION_SPEC.md. Called only after that system has already
-   * confirmed OTP verification for this card number; SSC never generates
+   * confirmed OTP verification for this card number; SS never generates
    * its own card numbers.
    */
   async activateExternalCard(
@@ -73,7 +73,7 @@ export class SmartCardsService {
         return this.applyIssuerState(existingByNumber, true, dates);
       }
       throw new ConflictException(
-        'This card is already activated on another SSC account. Sign in to that account, or contact support.',
+        'This card is already activated on another SS account. Sign in to that account, or contact support.',
       );
     }
 
@@ -96,8 +96,8 @@ export class SmartCardsService {
   }
 
   /**
-   * Mirrors the issuer's view of a card onto SSC's copy. Validity is owned
-   * by the external Student Smart Card system - SSC never extends a card on
+   * Mirrors the issuer's view of a card onto SS's copy. Validity is owned
+   * by the external Student Smart Card system - SS never extends a card on
    * its own (previously "renew" added a year locally, letting a holder keep
    * a card discount after the issuer had expired or suspended the card).
    * A card the user reported lost here (BLOCKED) or that was superseded

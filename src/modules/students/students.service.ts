@@ -153,7 +153,7 @@ export class StudentsService {
 
   /**
    * The profile already linked to this card-system holder, if any (other than
-   * `exceptProfileId`). One holder must not hold two SSC accounts.
+   * `exceptProfileId`). One holder must not hold two SS accounts.
    */
   async findByExternalHolderId(
     holderId: string,

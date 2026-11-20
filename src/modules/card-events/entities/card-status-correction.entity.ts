@@ -1,7 +1,7 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
 
 /**
- * Audit trail for card statuses SSC changed because the card system said so,
+ * Audit trail for card statuses SS changed because the card system said so,
  * either from a pushed event or from the daily reconciliation. Admins review
  * these to see what changed and why.
  */

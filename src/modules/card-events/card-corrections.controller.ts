@@ -8,7 +8,7 @@ import { UserRole } from '@/modules/users/enums/user-role.enum';
 
 const MAX_ROWS = 500;
 
-/** Admin review of statuses SSC changed on the card system's word. */
+/** Admin review of statuses SS changed on the card system's word. */
 @ApiTags('admin')
 @Controller('admin/card-corrections')
 export class CardCorrectionsController {

@@ -54,7 +54,7 @@ export class NotificationsService {
       channel: NotificationChannel.SMS,
       recipient,
       event: NotificationEvent.ORDER_DELIVERED,
-      body: `Your order ${orderNumber} has been delivered. Thank you for shopping with SSC.`,
+      body: `Your order ${orderNumber} has been delivered. Thank you for shopping with SS.`,
       data: { orderNumber },
     });
   }
