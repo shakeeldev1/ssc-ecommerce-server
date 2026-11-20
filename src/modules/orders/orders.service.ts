@@ -899,7 +899,15 @@ export class OrdersService {
 
   /** Admin view of any order, regardless of owner. */
   async getForAdmin(orderId: string): Promise<Order> {
-    return this.findOrFail(orderId);
+    // Admin sees which branch holds each line, so shipments can be booked per branch.
+    const order = await this.ordersRepository.findOne({
+      where: { id: orderId },
+      relations: { items: { branch: true }, statusHistory: true },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+    return order;
   }
 
   /**

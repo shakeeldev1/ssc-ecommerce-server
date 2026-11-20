@@ -25,6 +25,7 @@ import { InventoryModule } from '@/modules/inventory/inventory.module';
 import { MediaModule } from '@/modules/media/media.module';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { OrdersModule } from '@/modules/orders/orders.module';
+import { CourierModule } from '@/modules/courier/courier.module';
 import { OtpModule } from '@/modules/otp/otp.module';
 import { PartnersModule } from '@/modules/partners/partners.module';
 import { SupportModule } from '@/modules/support/support.module';
@@ -68,6 +69,7 @@ import { WishlistModule } from '@/modules/wishlist/wishlist.module';
     SmartCardsModule,
     CardActivationModule,
     CardEventsModule,
+    CourierModule,
     CardDiscountsModule,
     InventoryModule,
     VendorsModule,

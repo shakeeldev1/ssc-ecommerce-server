@@ -22,6 +22,7 @@ export interface CreateUserInput {
   fullName: string;
   role: UserRole;
   isPasswordSet?: boolean;
+  courierId?: string | null;
 }
 
 @Injectable()

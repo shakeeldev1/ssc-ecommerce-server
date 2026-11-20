@@ -37,6 +37,11 @@ export class User {
   @Column({ type: 'jsonb', default: () => "'[]'" })
   permissions: Permission[];
 
+  /** The courier company this account works for. Set only for courier accounts. */
+  @Index('IDX_users_courier_id')
+  @Column({ type: 'uuid', name: 'courier_id', nullable: true })
+  courierId: string | null;
+
   @Column({ type: 'enum', enum: UserStatus, default: UserStatus.PENDING_VERIFICATION })
   status: UserStatus;
 

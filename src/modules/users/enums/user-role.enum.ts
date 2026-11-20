@@ -12,6 +12,8 @@ export enum UserRole {
   STUDENT = 'student',
   /** Shop, mall or restaurant partner, or a manager on a partner's team. */
   PARTNER = 'partner',
+  /** A courier company's user. Sees only the shipments assigned to their own courier company. */
+  COURIER = 'courier',
 }
 
 /**
