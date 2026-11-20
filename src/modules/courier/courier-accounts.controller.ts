@@ -6,6 +6,7 @@ import { Roles } from '@/modules/auth/decorators/roles.decorator';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import {
   CreateCourierLoginDto,
+  SetCourierAdminDto,
   SetCourierLoginStatusDto,
 } from '@/modules/courier/dto/courier-login.dto';
 import {
@@ -55,5 +56,18 @@ export class CourierAccountsController {
     @Body() dto: SetCourierLoginStatusDto,
   ): Promise<CourierLoginView> {
     return this.accounts.setLoginStatus(user, courierId, userId, dto.status);
+  }
+
+  @Patch(':userId/admin')
+  @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.ORDERS)
+  @ApiOperation({ summary: 'Grant or remove the courier admin flag on a login' })
+  setCourierAdmin(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('courierId', ParseUUIDPipe) courierId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: SetCourierAdminDto,
+  ): Promise<CourierLoginView> {
+    return this.accounts.setCourierAdmin(user, courierId, userId, dto.isCourierAdmin);
   }
 }

@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
+import { IsBoolean } from 'class-validator';
 import {
   IsEmail,
   IsIn,
@@ -39,4 +40,10 @@ export class SetCourierLoginStatusDto {
   @ApiProperty({ enum: ['active', 'suspended'] })
   @IsIn(['active', 'suspended'])
   status: 'active' | 'suspended';
+}
+
+export class SetCourierAdminDto {
+  @ApiProperty({ description: 'Whether this login may manage its courier company’s logins' })
+  @IsBoolean()
+  isCourierAdmin: boolean;
 }

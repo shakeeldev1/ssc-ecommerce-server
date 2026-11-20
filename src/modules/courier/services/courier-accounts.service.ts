@@ -25,6 +25,7 @@ export interface CourierLoginView {
   status: UserStatus;
   isEmailVerified: boolean;
   isPasswordSet: boolean;
+  isCourierAdmin: boolean;
   createdAt: Date;
 }
 
@@ -36,12 +37,14 @@ export const toLoginView = (user: User): CourierLoginView => ({
   status: user.status,
   isEmailVerified: user.isEmailVerified,
   isPasswordSet: user.isPasswordSet,
+  isCourierAdmin: user.isCourierAdmin,
   createdAt: user.createdAt,
 });
 
 /**
- * Logins for courier company users. An admin creates the login under a courier company. The account gets
- * a random password and an email OTP, so the courier verifies their address and then sets their own password.
+ * Logins for courier company users. A login is created under a courier company with a random password and an
+ * email OTP, so the courier verifies their address and then sets their own password. Courier admins manage the
+ * logins of their own company from the portal; only a super admin grants or removes the courier admin flag.
  */
 @Injectable()
 export class CourierAccountsService {
@@ -110,18 +113,47 @@ export class CourierAccountsService {
     userId: string,
     status: 'active' | 'suspended',
   ): Promise<CourierLoginView> {
-    const user = await this.usersRepository.findOne({
-      where: { id: userId, courierId, role: UserRole.COURIER },
-    });
-    if (!user) {
-      throw new NotFoundException('Courier login not found');
-    }
+    await this.findLogin(courierId, userId);
     const updated = await this.usersService.setStatus(
       userId,
       status === 'active' ? UserStatus.ACTIVE : UserStatus.SUSPENDED,
       actor,
     );
     return toLoginView(updated);
+  }
+
+  /** Super admin only. Grants or removes the courier admin flag on a login of the given courier company. */
+  async setCourierAdmin(
+    actor: AuthenticatedUser,
+    courierId: string,
+    userId: string,
+    isCourierAdmin: boolean,
+  ): Promise<CourierLoginView> {
+    const user = await this.findLogin(courierId, userId);
+    if (user.isCourierAdmin === isCourierAdmin) {
+      return toLoginView(user);
+    }
+    await this.usersRepository.update(userId, { isCourierAdmin });
+    await this.auditLogService.record({
+      actorUserId: actor.id,
+      action: isCourierAdmin ? 'courier.admin_granted' : 'courier.admin_removed',
+      entityName: 'User',
+      entityId: userId,
+      previousValue: { isCourierAdmin: user.isCourierAdmin },
+      newValue: { isCourierAdmin, courierId },
+    });
+    return toLoginView({ ...user, isCourierAdmin });
+  }
+
+  /** A login of this courier company. Logins of other companies, and other roles, read as not found. */
+  private async findLogin(courierId: string, userId: string): Promise<User> {
+    const user = await this.usersRepository.findOne({
+      where: { id: userId, courierId, role: UserRole.COURIER },
+    });
+    if (!user) {
+      throw new NotFoundException('Courier login not found');
+    }
+    return user;
   }
 
   private async findCourier(courierId: string): Promise<CourierCompany> {

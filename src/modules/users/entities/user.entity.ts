@@ -42,6 +42,10 @@ export class User {
   @Column({ type: 'uuid', name: 'courier_id', nullable: true })
   courierId: string | null;
 
+  /** A courier admin can manage the logins of their own courier company. Set only by a super admin. */
+  @Column({ type: 'boolean', name: 'is_courier_admin', default: false })
+  isCourierAdmin: boolean;
+
   @Column({ type: 'enum', enum: UserStatus, default: UserStatus.PENDING_VERIFICATION })
   status: UserStatus;
 

@@ -9,6 +9,11 @@ import {
   ShipmentsQueryDto,
   UpdateTrackingDto,
 } from '@/modules/courier/dto/shipment.dto';
+import {
+  CreateCourierLoginDto,
+  SetCourierLoginStatusDto,
+} from '@/modules/courier/dto/courier-login.dto';
+import { CourierLoginView } from '@/modules/courier/services/courier-accounts.service';
 import { ShipmentEvent } from '@/modules/courier/entities/shipment-event.entity';
 import {
   CourierDashboard,
@@ -80,5 +85,33 @@ export class CourierPortalController {
   @ApiOperation({ summary: 'Courier: COD still owed to the store, and recent payments' })
   cod(@CurrentUser() user: AuthenticatedUser) {
     return this.portal.cod(user.id);
+  }
+
+  @Get('team')
+  @Roles(UserRole.COURIER)
+  @ApiOperation({ summary: 'Courier admin: the logins of this courier company' })
+  team(@CurrentUser() user: AuthenticatedUser): Promise<CourierLoginView[]> {
+    return this.portal.listTeam(user);
+  }
+
+  @Post('team')
+  @Roles(UserRole.COURIER)
+  @ApiOperation({ summary: 'Courier admin: add a login to this courier company' })
+  addTeamLogin(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateCourierLoginDto,
+  ): Promise<CourierLoginView> {
+    return this.portal.createTeamLogin(user, dto);
+  }
+
+  @Patch('team/:userId/status')
+  @Roles(UserRole.COURIER)
+  @ApiOperation({ summary: 'Courier admin: suspend or reactivate a login of this courier company' })
+  setTeamStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: SetCourierLoginStatusDto,
+  ): Promise<CourierLoginView> {
+    return this.portal.setTeamLoginStatus(user, userId, dto.status);
   }
 }

@@ -16,6 +16,12 @@ import { ShipmentsService } from '@/modules/courier/services/shipments.service';
 import { VendorBranch } from '@/modules/vendors/entities/vendor-branch.entity';
 import { StoreProfile } from '@/modules/store-profile/entities/store-profile.entity';
 import { StoreProfileService } from '@/modules/store-profile/services/store-profile.service';
+import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
+import { CreateCourierLoginDto } from '@/modules/courier/dto/courier-login.dto';
+import {
+  CourierAccountsService,
+  CourierLoginView,
+} from '@/modules/courier/services/courier-accounts.service';
 import { User } from '@/modules/users/entities/user.entity';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 
@@ -105,7 +111,42 @@ export class CourierPortalService {
     private readonly remittancesRepository: Repository<CodRemittance>,
     private readonly shipmentsService: ShipmentsService,
     private readonly storeProfiles: StoreProfileService,
+    private readonly courierAccounts: CourierAccountsService,
   ) {}
+
+  /**
+   * The courier company of a courier admin. Only a courier login with the admin flag may manage the company's
+   * logins; every other login is refused.
+   */
+  async courierAdminIdFor(userId: string): Promise<string> {
+    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    if (!user || user.role !== UserRole.COURIER || !user.courierId || !user.isCourierAdmin) {
+      throw new ForbiddenException('Only courier admins can manage logins');
+    }
+    return user.courierId;
+  }
+
+  async listTeam(actor: AuthenticatedUser): Promise<CourierLoginView[]> {
+    const courierId = await this.courierAdminIdFor(actor.id);
+    return this.courierAccounts.listLogins(courierId);
+  }
+
+  async createTeamLogin(
+    actor: AuthenticatedUser,
+    dto: CreateCourierLoginDto,
+  ): Promise<CourierLoginView> {
+    const courierId = await this.courierAdminIdFor(actor.id);
+    return this.courierAccounts.createLogin(actor, courierId, dto);
+  }
+
+  async setTeamLoginStatus(
+    actor: AuthenticatedUser,
+    userId: string,
+    status: 'active' | 'suspended',
+  ): Promise<CourierLoginView> {
+    const courierId = await this.courierAdminIdFor(actor.id);
+    return this.courierAccounts.setLoginStatus(actor, courierId, userId, status);
+  }
 
   /** The courier company this login works for. A login with no courier company gets nothing. */
   async courierIdFor(userId: string): Promise<string> {
