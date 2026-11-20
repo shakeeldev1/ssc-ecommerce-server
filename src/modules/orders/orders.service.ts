@@ -43,6 +43,11 @@ import { PaymentMethod } from '@/modules/orders/enums/payment-method.enum';
 import { PaymentStatus } from '@/modules/orders/enums/payment-status.enum';
 import { generateOrderNumber } from '@/modules/orders/utils/generate-order-number.util';
 import { matchesOrderContact } from '@/modules/orders/utils/match-order-contact.util';
+import {
+  adminMoveBlockReason,
+  allLinesShipped,
+  hasVendorLines,
+} from '@/modules/orders/utils/order-line-rules.util';
 import { TrackedOrderView } from '@/modules/orders/interfaces/tracked-order-view.interface';
 import {
   FULFILLMENT_RANK,
@@ -565,7 +570,39 @@ export class OrdersService {
     if (item.vendorId === null || item.vendorId !== vendorId) {
       throw new ForbiddenException('This item does not belong to your catalogue');
     }
+    return this.moveItemFulfillment(userId, orderId, item, status);
+  }
 
+  /** Admin marks one store-owned line packed or shipped, on an order that also has vendor lines. */
+  async updateStoreItemFulfillment(
+    actorUserId: string,
+    orderId: string,
+    itemId: string,
+    status: OrderItemFulfillmentStatus,
+  ): Promise<OrderItem> {
+    const lines = await this.orderItemsRepository.find({ where: { orderId } });
+    const item = lines.find((line) => line.id === itemId);
+    if (!item) {
+      throw new NotFoundException('Order item not found');
+    }
+    if (item.vendorId !== null) {
+      throw new BadRequestException('Vendor lines are packed and dispatched by the vendor');
+    }
+    if (!hasVendorLines(lines)) {
+      throw new BadRequestException(
+        'Line packing applies to orders with vendor lines. Use the order status for this order.',
+      );
+    }
+    return this.moveItemFulfillment(actorUserId, orderId, item, status);
+  }
+
+  /** Moves one line forward, records it, and ships the order once every line has shipped. */
+  private async moveItemFulfillment(
+    actorUserId: string,
+    orderId: string,
+    item: OrderItem,
+    status: OrderItemFulfillmentStatus,
+  ): Promise<OrderItem> {
     const order = await this.ordersRepository.findOneOrFail({ where: { id: orderId } });
     if (!FULFILLABLE_ORDER_STATUSES.includes(order.status)) {
       throw new BadRequestException(
@@ -576,7 +613,7 @@ export class OrdersService {
       throw new BadRequestException('Fulfillment can only move forward');
     }
 
-    // Conditional on the status read above, so two vendor requests cannot both apply.
+    // Conditional on the status read above, so two requests cannot both apply.
     const result = await this.orderItemsRepository.update(
       { id: item.id, fulfillmentStatus: item.fulfillmentStatus },
       { fulfillmentStatus: status },
@@ -588,15 +625,77 @@ export class OrdersService {
     }
 
     await this.auditLogService.record({
-      actorUserId: userId,
+      actorUserId,
       action: 'order_item.fulfillment_updated',
       entityName: 'OrderItem',
       entityId: item.id,
       previousValue: { fulfillmentStatus: item.fulfillmentStatus },
-      newValue: { fulfillmentStatus: status, orderId },
+      newValue: {
+        fulfillmentStatus: status,
+        orderId,
+        lineOwner: item.vendorId === null ? 'store' : 'vendor',
+      },
     });
 
+    if (status === OrderItemFulfillmentStatus.SHIPPED) {
+      await this.shipWhenAllLinesShipped(orderId, actorUserId);
+    }
+
     return this.orderItemsRepository.findOneByOrFail({ id: item.id });
+  }
+
+  /**
+   * Ships an order with vendor lines once every line has shipped. Vendors and the store each mark
+   * their own lines, so the order moves on without a manual status change.
+   */
+  private async shipWhenAllLinesShipped(orderId: string, actorUserId: string): Promise<void> {
+    const shipped = await this.dataSource.transaction(async (em) => {
+      const order = await em.getRepository(Order).findOne({
+        where: { id: orderId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (
+        !order ||
+        (order.status !== OrderStatus.CONFIRMED && order.status !== OrderStatus.PROCESSING)
+      ) {
+        return false;
+      }
+      const lines = await em.getRepository(OrderItem).find({ where: { orderId } });
+      if (!hasVendorLines(lines) || !allLinesShipped(lines)) {
+        return false;
+      }
+      const note = 'Every line has shipped';
+      if (order.status === OrderStatus.CONFIRMED) {
+        await this.applyStatusChange(
+          em,
+          orderId,
+          OrderStatus.PROCESSING,
+          actorUserId,
+          note,
+          true,
+          false,
+        );
+      }
+      await this.applyStatusChange(
+        em,
+        orderId,
+        OrderStatus.SHIPPED,
+        actorUserId,
+        note,
+        true,
+        false,
+      );
+      return true;
+    });
+
+    // The dispatch text goes out only after the change has committed.
+    if (shipped) {
+      const order = await this.findOrFail(orderId);
+      await this.notificationsService.orderDispatched(
+        order.shippingAddress.phone,
+        order.orderNumber,
+      );
+    }
   }
 
   /** Dashboard analytics for the current vendor: catalogue + order/revenue aggregates. */
@@ -804,15 +903,26 @@ export class OrdersService {
     return order;
   }
 
+  /** Status change from the admin dashboard. Orders with vendor lines follow the line rules. */
+  async updateStatusByAdmin(
+    orderId: string,
+    nextStatus: OrderStatus,
+    actorUserId: string,
+    note?: string,
+  ): Promise<Order> {
+    return this.updateStatus(orderId, nextStatus, actorUserId, note, true, true);
+  }
+
   async updateStatus(
     orderId: string,
     nextStatus: OrderStatus,
     actorUserId: string,
     note?: string,
     restock = true,
+    enforceLineRules = false,
   ): Promise<Order> {
     const order = await this.dataSource.transaction((em) =>
-      this.applyStatusChange(em, orderId, nextStatus, actorUserId, note, restock),
+      this.applyStatusChange(em, orderId, nextStatus, actorUserId, note, restock, enforceLineRules),
     );
 
     // Notifications go out only after the change has committed.
@@ -833,6 +943,7 @@ export class OrdersService {
     actorUserId: string,
     note: string | undefined,
     restock: boolean,
+    enforceLineRules: boolean,
   ): Promise<Order> {
     // Row lock: concurrent transitions of one order queue here, then validate against the new status.
     const order = await em.getRepository(Order).findOne({
@@ -847,6 +958,12 @@ export class OrdersService {
     const allowed = ALLOWED_STATUS_TRANSITIONS[order.status];
     if (!allowed.includes(nextStatus)) {
       throw new BadRequestException(`Cannot move an order from ${order.status} to ${nextStatus}`);
+    }
+    if (enforceLineRules) {
+      const blocked = adminMoveBlockReason(order.status, nextStatus, items);
+      if (blocked) {
+        throw new BadRequestException(blocked);
+      }
     }
 
     if (nextStatus === OrderStatus.CANCELLED) {

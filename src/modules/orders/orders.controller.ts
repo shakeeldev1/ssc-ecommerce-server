@@ -101,6 +101,21 @@ export class OrdersController {
     return this.ordersService.updateItemFulfillment(user.id, orderId, itemId, dto.status);
   }
 
+  @Patch('admin/:orderId/items/:itemId/fulfillment')
+  @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.ORDERS)
+  @ApiOperation({
+    summary: 'Admin: mark one store-owned line of an order with vendor lines packed or shipped',
+  })
+  updateStoreItemFulfillment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body() dto: UpdateItemFulfillmentDto,
+  ): Promise<OrderItem> {
+    return this.ordersService.updateStoreItemFulfillment(user.id, orderId, itemId, dto.status);
+  }
+
   @Public()
   @Post('track')
   @HttpCode(HttpStatus.OK)
@@ -152,6 +167,6 @@ export class OrdersController {
     if (dto.status === OrderStatus.RETURNED) {
       throw new BadRequestException('Returns must be recorded through an approved return request');
     }
-    return this.ordersService.updateStatus(id, dto.status, user.id, dto.note);
+    return this.ordersService.updateStatusByAdmin(id, dto.status, user.id, dto.note);
   }
 }
