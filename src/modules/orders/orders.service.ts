@@ -53,11 +53,22 @@ import {
   FULFILLMENT_RANK,
   OrderItemFulfillmentStatus,
 } from '@/modules/orders/enums/order-item-fulfillment-status.enum';
-import { VendorOrderView } from '@/modules/orders/interfaces/vendor-order-view.interface';
+import {
+  VendorOrderDetail,
+  VendorOrderView,
+} from '@/modules/orders/interfaces/vendor-order-view.interface';
 import { InventoryService } from '@/modules/inventory/inventory.service';
 import { NotificationsService } from '@/modules/notifications/notifications.service';
 import { TaxService } from '@/modules/tax/tax.service';
 import { VendorsService } from '@/modules/vendors/vendors.service';
+import { VendorBranchesService } from '@/modules/vendors/vendor-branches.service';
+import { VendorOrdersQueryDto } from '@/modules/orders/dto/vendor-orders-query.dto';
+import {
+  branchesOf,
+  summariseLines,
+  toVendorLine,
+  vendorLinesOf,
+} from '@/modules/orders/utils/vendor-order-view.util';
 import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
 import { StudentProfile } from '@/modules/students/entities/student-profile.entity';
 import { ExternalHolderType } from '@/modules/students/enums/external-holder-type.enum';
@@ -97,6 +108,7 @@ export class OrdersService {
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
     private readonly vendorsService: VendorsService,
+    private readonly vendorBranchesService: VendorBranchesService,
     private readonly cartService: CartService,
     private readonly inventoryService: InventoryService,
     private readonly couponsService: CouponsService,
@@ -495,18 +507,24 @@ export class OrdersService {
   /** Orders that contain at least one of the vendor's products, trimmed to their own items. */
   async listForVendor(
     userId: string,
-    query: ListOrdersQueryDto,
+    query: VendorOrdersQueryDto,
   ): Promise<PaginatedResult<VendorOrderView>> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const vendorId = await this.vendorsService.getApprovedVendorIdForUser(userId);
+    if (query.branchId) {
+      await this.vendorBranchesService.assertBranchOfVendor(query.branchId, vendorId);
+    }
 
-    // Distinct, newest-first order ids that include one of the vendor's items.
+    // Distinct, newest-first order ids that include one of the vendor's items (from the branch, if given).
     const idQuery = this.ordersRepository
       .createQueryBuilder('order')
       .select('order.id', 'id')
       .innerJoin('order_items', 'oi', 'oi.order_id = order.id')
       .where('oi.vendor_id = :vendorId', { vendorId })
+      .andWhere(query.branchId ? 'oi.branch_id = :branchId' : '1 = 1', {
+        branchId: query.branchId,
+      })
       .andWhere(query.status ? 'order.status = :status' : '1 = 1', { status: query.status });
 
     if (query.search?.trim()) {
@@ -531,31 +549,62 @@ export class OrdersService {
 
     const orders = await this.ordersRepository.find({
       where: { id: In(pageIds) },
-      relations: { items: true },
+      relations: { items: { branch: true } },
     });
     const byId = new Map(orders.map((order) => [order.id, order]));
 
     const items: VendorOrderView[] = pageIds
       .map((id) => byId.get(id))
       .filter((order): order is Order => Boolean(order))
-      .map((order) => {
-        const vendorItems = order.items.filter((item) => item.vendorId === vendorId);
-        return {
-          id: order.id,
-          orderNumber: order.orderNumber,
-          status: order.status,
-          paymentStatus: order.paymentStatus,
-          shippingAddress: order.shippingAddress,
-          createdAt: order.createdAt,
-          items: vendorItems,
-          vendorItemCount: vendorItems.reduce((sum, item) => sum + item.quantity, 0),
-          vendorSubtotal: roundMoney(
-            vendorItems.reduce((sum, item) => sum + Number(item.lineTotal), 0),
-          ),
-        };
-      });
+      .map((order) => this.toVendorOrderView(order, vendorId, query.branchId ?? null));
 
     return { items, total, page, limit };
+  }
+
+  /** One order as a vendor sees it: their own lines (one branch's, if asked), their money, the branches. */
+  private toVendorOrderView(
+    order: Order,
+    vendorId: string,
+    branchId: string | null,
+  ): VendorOrderView {
+    const lines = vendorLinesOf(order.items, vendorId, branchId).map(toVendorLine);
+    return {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      shippingAddress: order.shippingAddress,
+      createdAt: order.createdAt,
+      items: lines,
+      branches: branchesOf(lines),
+      ...summariseLines(lines),
+    };
+  }
+
+  /** Full vendor view of one order that contains the vendor's products, with its status history. */
+  async getVendorOrder(userId: string, orderId: string): Promise<VendorOrderDetail> {
+    const vendorId = await this.vendorsService.getApprovedVendorIdForUser(userId);
+    const order = await this.ordersRepository.findOne({
+      where: { id: orderId },
+      relations: { items: { branch: true }, statusHistory: true },
+    });
+    if (!order || vendorLinesOf(order.items, vendorId, null).length === 0) {
+      throw new NotFoundException('Order not found');
+    }
+
+    const history = [...order.statusHistory].sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    return {
+      ...this.toVendorOrderView(order, vendorId, null),
+      invoiceNumber: order.invoiceNumber,
+      paymentMethod: order.paymentMethod,
+      statusHistory: history.map((entry) => ({
+        status: entry.status,
+        note: entry.note,
+        createdAt: entry.createdAt,
+      })),
+    };
   }
 
   /** A vendor advances fulfillment on one of their own line items (forward only). */

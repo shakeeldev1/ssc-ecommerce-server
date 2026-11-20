@@ -29,7 +29,11 @@ import { UpdateOrderStatusDto } from '@/modules/orders/dto/update-order-status.d
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
 import { Order } from '@/modules/orders/entities/order.entity';
 import { VendorAnalytics } from '@/modules/orders/interfaces/vendor-analytics.interface';
-import { VendorOrderView } from '@/modules/orders/interfaces/vendor-order-view.interface';
+import {
+  VendorOrderDetail,
+  VendorOrderView,
+} from '@/modules/orders/interfaces/vendor-order-view.interface';
+import { VendorOrdersQueryDto } from '@/modules/orders/dto/vendor-orders-query.dto';
 import { OrdersService } from '@/modules/orders/orders.service';
 import { OrderStatus } from '@/modules/orders/enums/order-status.enum';
 import { normalizeIdempotencyKey } from '@/modules/orders/utils/normalize-idempotency-key.util';
@@ -77,7 +81,7 @@ export class OrdersController {
   @ApiOperation({ summary: "Orders containing the current vendor's products (their items only)" })
   listForVendor(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() query: ListOrdersQueryDto,
+    @Query() query: VendorOrdersQueryDto,
   ): Promise<PaginatedResult<VendorOrderView>> {
     return this.ordersService.listForVendor(user.id, query);
   }
@@ -87,6 +91,18 @@ export class OrdersController {
   @ApiOperation({ summary: 'Dashboard analytics for the current vendor' })
   vendorAnalytics(@CurrentUser() user: AuthenticatedUser): Promise<VendorAnalytics> {
     return this.ordersService.getVendorAnalytics(user.id);
+  }
+
+  @Get('vendor/:orderId')
+  @Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
+  @ApiOperation({
+    summary: "One order with the current vendor's lines, their branches and the status history",
+  })
+  getVendorOrder(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ): Promise<VendorOrderDetail> {
+    return this.ordersService.getVendorOrder(user.id, orderId);
   }
 
   @Patch(':orderId/items/:itemId/fulfillment')
