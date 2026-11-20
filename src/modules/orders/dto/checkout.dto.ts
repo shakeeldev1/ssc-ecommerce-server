@@ -1,8 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsEnum, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsIn, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { ShippingAddressDto } from '@/modules/orders/dto/shipping-address.dto';
-import { PaymentMethod } from '@/modules/orders/enums/payment-method.enum';
+import {
+  ACCEPTED_PAYMENT_METHODS,
+  PaymentMethod,
+} from '@/modules/orders/enums/payment-method.enum';
 
 export class CheckoutDto {
   @ApiProperty({ type: ShippingAddressDto })
@@ -10,8 +13,10 @@ export class CheckoutDto {
   @Type(() => ShippingAddressDto)
   shippingAddress: ShippingAddressDto;
 
-  @ApiProperty({ enum: PaymentMethod })
-  @IsEnum(PaymentMethod)
+  @ApiProperty({ enum: ACCEPTED_PAYMENT_METHODS })
+  @IsIn(ACCEPTED_PAYMENT_METHODS, {
+    message: 'Choose a payment method that is currently available (cash on delivery)',
+  })
   paymentMethod: PaymentMethod;
 
   @ApiPropertyOptional()
