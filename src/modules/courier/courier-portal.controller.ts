@@ -1,3 +1,9 @@
+import {
+  LabelsManifestService,
+  ManifestData,
+  pakistanToday,
+  ShipmentLabel,
+} from '@/modules/courier/services/labels-manifest.service';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
@@ -27,7 +33,10 @@ import { UserRole } from '@/modules/users/enums/user-role.enum';
 @ApiBearerAuth()
 @Controller('courier-portal')
 export class CourierPortalController {
-  constructor(private readonly portal: CourierPortalService) {}
+  constructor(
+    private readonly portal: CourierPortalService,
+    private readonly labels: LabelsManifestService,
+  ) {}
 
   @Get('dashboard')
   @Roles(UserRole.COURIER)
@@ -113,5 +122,29 @@ export class CourierPortalController {
     @Body() dto: SetCourierLoginStatusDto,
   ): Promise<CourierLoginView> {
     return this.portal.setTeamLoginStatus(user, userId, dto.status);
+  }
+
+  @Get('manifest')
+  @Roles(UserRole.COURIER)
+  @ApiOperation({
+    summary: 'Courier: the day’s parcels for handover (defaults to today in Pakistan)',
+  })
+  async manifest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('date') date?: string,
+  ): Promise<ManifestData> {
+    const courierId = await this.portal.courierIdFor(user.id);
+    return this.labels.manifest(courierId, date ?? pakistanToday());
+  }
+
+  @Get('shipments/:id/label')
+  @Roles(UserRole.COURIER)
+  @ApiOperation({ summary: 'Courier: a printable label for one of this courier’s parcels' })
+  async label(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ShipmentLabel> {
+    const courierId = await this.portal.courierIdFor(user.id);
+    return this.labels.label(id, courierId);
   }
 }

@@ -1,4 +1,9 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  LabelsManifestService,
+  ManifestData,
+  pakistanToday,
+} from '@/modules/courier/services/labels-manifest.service';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePermission } from '@/modules/auth/decorators/require-permission.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
@@ -19,7 +24,10 @@ import { Permission } from '@/modules/team/enums/permission.enum';
 @ApiBearerAuth()
 @Controller('couriers')
 export class CouriersController {
-  constructor(private readonly couriersService: CouriersService) {}
+  constructor(
+    private readonly couriersService: CouriersService,
+    private readonly labels: LabelsManifestService,
+  ) {}
 
   @Get()
   @Roles(UserRole.SUPER_ADMIN)
@@ -64,5 +72,18 @@ export class CouriersController {
     @Body() dto: RecordRemittanceDto,
   ): Promise<CodRemittance> {
     return this.couriersService.recordRemittance(user.id, id, dto);
+  }
+
+  @Get(':id/manifest')
+  @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.ORDERS)
+  @ApiOperation({
+    summary: 'The day’s parcels for this courier, for handover (defaults to today in Pakistan)',
+  })
+  manifest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('date') date?: string,
+  ): Promise<ManifestData> {
+    return this.labels.manifest(id, date ?? pakistanToday());
   }
 }

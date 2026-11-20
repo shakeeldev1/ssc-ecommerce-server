@@ -14,6 +14,10 @@ import {
 import { ShipmentEvent } from '@/modules/courier/entities/shipment-event.entity';
 import { Shipment } from '@/modules/courier/entities/shipment.entity';
 import { ShipmentsService } from '@/modules/courier/services/shipments.service';
+import {
+  LabelsManifestService,
+  ShipmentLabel,
+} from '@/modules/courier/services/labels-manifest.service';
 import { Permission } from '@/modules/team/enums/permission.enum';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 
@@ -21,7 +25,10 @@ import { UserRole } from '@/modules/users/enums/user-role.enum';
 @ApiBearerAuth()
 @Controller('shipments')
 export class ShipmentsController {
-  constructor(private readonly shipmentsService: ShipmentsService) {}
+  constructor(
+    private readonly shipmentsService: ShipmentsService,
+    private readonly labels: LabelsManifestService,
+  ) {}
 
   @Get()
   @Roles(UserRole.SUPER_ADMIN)
@@ -72,5 +79,13 @@ export class ShipmentsController {
     @Body() dto: AddShipmentEventDto,
   ): Promise<Shipment> {
     return this.shipmentsService.addEvent(user.id, id, dto);
+  }
+
+  @Get(':id/label')
+  @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.ORDERS)
+  @ApiOperation({ summary: 'A printable label for one parcel' })
+  label(@Param('id', ParseUUIDPipe) id: string): Promise<ShipmentLabel> {
+    return this.labels.label(id, null);
   }
 }

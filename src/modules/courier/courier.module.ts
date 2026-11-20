@@ -11,6 +11,7 @@ import { CourierPortalController } from '@/modules/courier/courier-portal.contro
 import { CouriersController } from '@/modules/courier/couriers.controller';
 import { VendorShipmentsController } from '@/modules/courier/vendor-shipments.controller';
 import { VendorShipmentsService } from '@/modules/courier/services/vendor-shipments.service';
+import { LabelsManifestService } from '@/modules/courier/services/labels-manifest.service';
 import { VendorsModule } from '@/modules/vendors/vendors.module';
 import { ShipmentsController } from '@/modules/courier/shipments.controller';
 import { CourierAccountsService } from '@/modules/courier/services/courier-accounts.service';
@@ -57,6 +58,7 @@ import { UsersModule } from '@/modules/users/users.module';
     CourierAccountsService,
     CourierPortalService,
     VendorShipmentsService,
+    LabelsManifestService,
   ],
   exports: [ShipmentsService],
 })
