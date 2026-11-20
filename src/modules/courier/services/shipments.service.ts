@@ -20,7 +20,12 @@ import {
   LIVE_SHIPMENT_STATUSES,
   ShipmentStatus,
 } from '@/modules/courier/enums/shipment-status.enum';
-import { canMoveShipment, splitCodAmount } from '@/modules/courier/utils/shipment-rules.util';
+import {
+  allGroupsDelivered,
+  canMoveShipment,
+  splitCodAmount,
+} from '@/modules/courier/utils/shipment-rules.util';
+import { OrdersService } from '@/modules/orders/orders.service';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
 import { Order } from '@/modules/orders/entities/order.entity';
@@ -50,6 +55,9 @@ export class ShipmentsService {
     private readonly eventsRepository: Repository<ShipmentEvent>,
     @InjectRepository(CourierCompany)
     private readonly couriersRepository: Repository<CourierCompany>,
+    @InjectRepository(OrderItem)
+    private readonly orderItemsRepository: Repository<OrderItem>,
+    private readonly ordersService: OrdersService,
     private readonly dataSource: DataSource,
     private readonly auditLogService: AuditLogService,
   ) {}
@@ -215,7 +223,7 @@ export class ShipmentsService {
 
   /** Records a status step. Only the moves the transition rules allow are accepted. */
   async addEvent(actorUserId: string, id: string, dto: AddShipmentEventDto): Promise<Shipment> {
-    return this.dataSource.transaction(async (em) => {
+    const saved = await this.dataSource.transaction(async (em) => {
       const shipment = await em.getRepository(Shipment).findOne({
         where: { id },
         lock: { mode: 'pessimistic_write' },
@@ -253,5 +261,31 @@ export class ShipmentsService {
       });
       return saved;
     });
+
+    // Runs after the step is committed. The order follows only once every part of it is delivered.
+    if (dto.status === ShipmentStatus.DELIVERED) {
+      await this.completeOrderIfDelivered(saved.orderId, actorUserId);
+    }
+    return saved;
+  }
+
+  private async completeOrderIfDelivered(orderId: string, actorUserId: string): Promise<void> {
+    const lines = await this.orderItemsRepository.find({ where: { orderId } });
+    const delivered = await this.shipmentsRepository.find({
+      where: { orderId, status: ShipmentStatus.DELIVERED },
+    });
+    if (
+      !allGroupsDelivered(
+        lines.map((line) => line.branchId),
+        delivered.map((s) => s.branchId),
+      )
+    ) {
+      return;
+    }
+    await this.ordersService.markDelivered(
+      orderId,
+      actorUserId,
+      'Every part of the order has been delivered',
+    );
   }
 }

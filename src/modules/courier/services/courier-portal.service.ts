@@ -13,8 +13,36 @@ import { ShipmentEvent } from '@/modules/courier/entities/shipment-event.entity'
 import { Shipment } from '@/modules/courier/entities/shipment.entity';
 import { ShipmentStatus } from '@/modules/courier/enums/shipment-status.enum';
 import { ShipmentsService } from '@/modules/courier/services/shipments.service';
+import { VendorBranch } from '@/modules/vendors/entities/vendor-branch.entity';
+import { StoreProfile } from '@/modules/store-profile/entities/store-profile.entity';
+import { StoreProfileService } from '@/modules/store-profile/services/store-profile.service';
 import { User } from '@/modules/users/entities/user.entity';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
+
+/**
+ * Where a courier collects a parcel: the vendor branch for its lines, or the store's own dispatch address.
+ * Null only when the store's address has not been set yet.
+ */
+export const toPickupView = (
+  branch: VendorBranch | null,
+  store: StoreProfile | null,
+): CourierShipmentView['pickup'] => {
+  if (branch) {
+    return {
+      name: branch.name,
+      phone: branch.phone,
+      addressLine1: branch.addressLine1,
+      city: branch.city,
+    };
+  }
+  if (!store) return null;
+  return {
+    name: store.name,
+    phone: store.phone,
+    addressLine1: store.addressLine1,
+    city: store.city,
+  };
+};
 
 /** The steps a courier records. Booking, cancelling and returns to the store are admin decisions. */
 export const COURIER_RECORDABLE_STEPS: readonly ShipmentStatus[] = [
@@ -76,6 +104,7 @@ export class CourierPortalService {
     @InjectRepository(CodRemittance)
     private readonly remittancesRepository: Repository<CodRemittance>,
     private readonly shipmentsService: ShipmentsService,
+    private readonly storeProfiles: StoreProfileService,
   ) {}
 
   /** The courier company this login works for. A login with no courier company gets nothing. */
@@ -147,7 +176,8 @@ export class CourierPortalService {
       skip: (page - 1) * limit,
       take: limit,
     });
-    return { items: items.map((shipment) => this.toView(shipment)), total, page, limit };
+    const store = await this.storeProfiles.get();
+    return { items: items.map((shipment) => this.toView(shipment, store)), total, page, limit };
   }
 
   async getShipment(
@@ -159,7 +189,7 @@ export class CourierPortalService {
       where: { shipmentId: id },
       order: { occurredAt: 'ASC', createdAt: 'ASC' },
     });
-    return { ...this.toView(shipment), events };
+    return { ...this.toView(shipment, await this.storeProfiles.get()), events };
   }
 
   async setTracking(
@@ -169,7 +199,7 @@ export class CourierPortalService {
   ): Promise<CourierShipmentView> {
     await this.ownedShipment(userId, id);
     await this.shipmentsService.updateTracking(userId, id, trackingNumber);
-    return this.toView(await this.ownedShipment(userId, id));
+    return this.toView(await this.ownedShipment(userId, id), await this.storeProfiles.get());
   }
 
   async recordStep(
@@ -184,7 +214,7 @@ export class CourierPortalService {
       );
     }
     await this.shipmentsService.addEvent(userId, id, dto);
-    return this.toView(await this.ownedShipment(userId, id));
+    return this.toView(await this.ownedShipment(userId, id), await this.storeProfiles.get());
   }
 
   /** The COD still owed by this courier, the parcels it applies to, and recent payments made. */
@@ -247,7 +277,7 @@ export class CourierPortalService {
     return shipment;
   }
 
-  private toView(shipment: Shipment): CourierShipmentView {
+  private toView(shipment: Shipment, store: StoreProfile | null): CourierShipmentView {
     const address = shipment.order?.shippingAddress;
     return {
       id: shipment.id,
@@ -271,14 +301,7 @@ export class CourierPortalService {
         postalCode: address?.postalCode ?? null,
         country: address?.country ?? '',
       },
-      pickup: shipment.branch
-        ? {
-            name: shipment.branch.name,
-            phone: shipment.branch.phone,
-            addressLine1: shipment.branch.addressLine1,
-            city: shipment.branch.city,
-          }
-        : null,
+      pickup: toPickupView(shipment.branch, store),
     };
   }
 }

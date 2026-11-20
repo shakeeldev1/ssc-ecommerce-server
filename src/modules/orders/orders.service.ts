@@ -963,6 +963,43 @@ export class OrdersService {
     return order;
   }
 
+  /**
+   * Moves an order to delivered once every part of it has been delivered by its courier. Steps the order has
+   * not yet taken (confirmed, processing, shipped) are taken in order, so the history stays complete.
+   * An order that is already delivered, cancelled or returned is left alone.
+   */
+  async markDelivered(orderId: string, actorUserId: string, note: string): Promise<void> {
+    const delivered = await this.dataSource.transaction(async (em) => {
+      const order = await em.getRepository(Order).findOne({
+        where: { id: orderId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!order) return false;
+      const steps: Partial<Record<OrderStatus, OrderStatus[]>> = {
+        [OrderStatus.CONFIRMED]: [
+          OrderStatus.PROCESSING,
+          OrderStatus.SHIPPED,
+          OrderStatus.DELIVERED,
+        ],
+        [OrderStatus.PROCESSING]: [OrderStatus.SHIPPED, OrderStatus.DELIVERED],
+        [OrderStatus.SHIPPED]: [OrderStatus.DELIVERED],
+      };
+      for (const next of steps[order.status] ?? []) {
+        await this.applyStatusChange(em, orderId, next, actorUserId, note, true, false);
+      }
+      return (steps[order.status] ?? []).length > 0;
+    });
+
+    // The message goes out only after the change has committed.
+    if (delivered) {
+      const order = await this.findOrFail(orderId);
+      await this.notificationsService.orderDelivered(
+        order.shippingAddress.phone,
+        order.orderNumber,
+      );
+    }
+  }
+
   /** Status change from the admin dashboard. Orders with vendor lines follow the line rules. */
   async updateStatusByAdmin(
     orderId: string,

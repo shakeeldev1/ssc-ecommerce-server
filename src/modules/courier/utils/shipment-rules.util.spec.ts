@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ShipmentStatus } from '@/modules/courier/enums/shipment-status.enum';
 import {
+  allGroupsDelivered,
   allocateCodFifo,
   canMoveShipment,
   splitCodAmount,
@@ -85,5 +86,25 @@ describe('allocateCodFifo', () => {
       50,
     );
     expect(result.allocations).toEqual([{ shipmentId: 'owed', amount: 50 }]);
+  });
+});
+
+describe('allGroupsDelivered', () => {
+  const BRANCH = 'b-1';
+
+  it('is true only when every group of the lines has a delivered shipment', () => {
+    expect(allGroupsDelivered([null, BRANCH], [null, BRANCH])).toBe(true);
+  });
+
+  it('is false while any group is still on its way', () => {
+    expect(allGroupsDelivered([null, BRANCH], [null])).toBe(false);
+  });
+
+  it('is false for an order with no lines', () => {
+    expect(allGroupsDelivered([], [])).toBe(false);
+  });
+
+  it('counts a branch once even when it has several lines', () => {
+    expect(allGroupsDelivered([BRANCH, BRANCH], [BRANCH])).toBe(true);
   });
 });

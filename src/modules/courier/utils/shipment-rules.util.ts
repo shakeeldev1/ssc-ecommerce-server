@@ -58,3 +58,19 @@ export const allocateCodFifo = (
   }
   return { allocations, unallocated: fromPaisa(remaining) };
 };
+
+/** The shipment group a line belongs to: its vendor branch, or null for the store's own lines. */
+export const groupOf = (branchId: string | null | undefined): string => branchId ?? 'store';
+
+/**
+ * True when every group of an order's lines has a delivered shipment. A group with lines and no delivered
+ * shipment means part of the order is still on its way.
+ */
+export const allGroupsDelivered = (
+  lineBranchIds: readonly (string | null)[],
+  deliveredBranchIds: readonly (string | null)[],
+): boolean => {
+  if (lineBranchIds.length === 0) return false;
+  const delivered = new Set(deliveredBranchIds.map(groupOf));
+  return lineBranchIds.every((branchId) => delivered.has(groupOf(branchId)));
+};
