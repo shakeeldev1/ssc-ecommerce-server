@@ -1,3 +1,4 @@
+import { consentRecord } from '@/common/legal/legal-consent';
 import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
@@ -90,6 +91,7 @@ export class CardActivationService {
 
     const passwordHash = await bcrypt.hash(randomBytes(32).toString('hex'), BCRYPT_SALT_ROUNDS);
     const user = await this.usersService.create({
+      ...consentRecord(),
       email: externalProfile.email,
       phone: externalProfile.contactNumber ?? undefined,
       passwordHash,

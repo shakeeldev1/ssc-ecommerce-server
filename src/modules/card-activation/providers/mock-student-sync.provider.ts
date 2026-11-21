@@ -14,7 +14,7 @@ interface PendingOtp {
 }
 
 /**
- * Stand-in for the real studentsmartcardpk.com integration (not built yet 
+ * Stand-in for the real studentsmartcardpk.com integration (not built yet
  * see EXTERNAL_INTEGRATION_SPEC.md). Accepts ANY card number and returns a
  * deterministic fake profile, so the activation flow can be built and
  * tested end-to-end now. Swap for an HTTP-backed implementation, in

@@ -1,3 +1,4 @@
+import { consentRecord } from '@/common/legal/legal-consent';
 import {
   BadRequestException,
   ForbiddenException,
@@ -46,6 +47,7 @@ export class VendorsService {
   async apply(dto: ApplyVendorDto): Promise<VendorApplicationResponseDto> {
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_SALT_ROUNDS);
     const user = await this.usersService.create({
+      ...consentRecord(),
       email: dto.email,
       phone: dto.phone,
       passwordHash,

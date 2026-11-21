@@ -1,3 +1,4 @@
+import { LegalConsentDto } from '@/common/legal/legal-consent';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsEmail,
@@ -12,7 +13,7 @@ import { UserRole } from '@/modules/users/enums/user-role.enum';
 
 export const VENDOR_APPLICATION_ROLES = [UserRole.VENDOR, UserRole.WHOLESALE_VENDOR] as const;
 
-export class ApplyVendorDto {
+export class ApplyVendorDto extends LegalConsentDto {
   @ApiProperty({ example: 'vendor@example.com' })
   @IsEmail()
   email: string;

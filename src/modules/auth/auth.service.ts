@@ -1,3 +1,4 @@
+import { consentRecord } from '@/common/legal/legal-consent';
 import {
   BadRequestException,
   ConflictException,
@@ -53,6 +54,7 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_SALT_ROUNDS);
     const user = await this.usersService.create({
+      ...consentRecord(),
       email: dto.email,
       phone: dto.phone,
       passwordHash,

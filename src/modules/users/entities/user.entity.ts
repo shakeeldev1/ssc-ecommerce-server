@@ -42,6 +42,16 @@ export class User {
   @Column({ type: 'uuid', name: 'courier_id', nullable: true })
   courierId: string | null;
 
+  /** When the account agreed to the Terms and Privacy Policy, and which version. */
+  @Column({ type: 'timestamptz', name: 'terms_accepted_at', nullable: true })
+  termsAcceptedAt: Date | null;
+
+  @Column({ type: 'timestamptz', name: 'privacy_accepted_at', nullable: true })
+  privacyAcceptedAt: Date | null;
+
+  @Column({ type: 'varchar', length: 16, name: 'legal_version', nullable: true })
+  legalVersion: string | null;
+
   /** A courier admin can manage the logins of their own courier company. Set only by a super admin. */
   @Column({ type: 'boolean', name: 'is_courier_admin', default: false })
   isCourierAdmin: boolean;

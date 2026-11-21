@@ -1,3 +1,4 @@
+import { LegalConsentDto } from '@/common/legal/legal-consent';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsString, Length, Matches, MinLength } from 'class-validator';
@@ -6,7 +7,7 @@ import { IsString, Length, Matches, MinLength } from 'class-validator';
 const cleanCardNumber = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.replace(/[\s-]/g, '').toUpperCase() : value;
 
-export class VerifyCardActivationDto {
+export class VerifyCardActivationDto extends LegalConsentDto {
   @ApiProperty({ example: '7727010300000001' })
   @Transform(cleanCardNumber)
   @IsString()

@@ -3,7 +3,10 @@ import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger'
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
-import { PartnerReportSummary, PartnerReportsService } from '@/modules/partners/services/partner-reports.service';
+import {
+  PartnerReportSummary,
+  PartnerReportsService,
+} from '@/modules/partners/services/partner-reports.service';
 import { PartnerSalesCsvService } from '@/modules/partners/services/partner-sales-csv.service';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 import { RawResponse } from '@/common/decorators/raw-response.decorator';

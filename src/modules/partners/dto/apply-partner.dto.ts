@@ -1,3 +1,4 @@
+import { LegalConsentDto } from '@/common/legal/legal-consent';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -19,7 +20,7 @@ import {
   PK_MOBILE_PATTERN,
 } from '@/modules/partners/dto/pakistan-field-patterns';
 
-export class ApplyPartnerDto {
+export class ApplyPartnerDto extends LegalConsentDto {
   // Account
   @ApiProperty({ example: 'owner@example-shop.pk' })
   @IsEmail()

@@ -79,7 +79,11 @@ export class PartnerReportsService {
   }
 
   /** Every completed sale in the period, newest first, for the CSV export. */
-  async transactionsForCsv(userId: string, from?: string, to?: string): Promise<PartnerTransaction[]> {
+  async transactionsForCsv(
+    userId: string,
+    from?: string,
+    to?: string,
+  ): Promise<PartnerTransaction[]> {
     const scope = await this.scope(userId);
     const range = pktInclusiveRange(from, to);
     const builder = this.transactionsRepository

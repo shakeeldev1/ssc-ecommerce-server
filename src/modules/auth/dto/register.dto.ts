@@ -1,3 +1,4 @@
+import { LegalConsentDto } from '@/common/legal/legal-consent';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsEmail,
@@ -10,7 +11,7 @@ import {
 } from 'class-validator';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 
-export class RegisterDto {
+export class RegisterDto extends LegalConsentDto {
   @ApiProperty({ example: 'student@example.com' })
   @IsEmail()
   @MaxLength(255)
