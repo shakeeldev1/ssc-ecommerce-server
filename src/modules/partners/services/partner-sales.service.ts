@@ -1,13 +1,21 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
+import {
+  ExternalCardProfile,
+  STUDENT_SYNC_PROVIDER,
+  type StudentSyncProvider,
+} from '@/modules/card-activation/interfaces/student-sync-provider.interface';
 import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
+import { SmartCardStatus } from '@/modules/smart-cards/enums/smart-card-status.enum';
 import { PartnerTransaction } from '@/modules/partners/entities/partner-transaction.entity';
 import { PartnerTransactionStatus } from '@/modules/partners/enums/partner-transaction-status.enum';
 import { LookupCardQueryDto } from '@/modules/partners/dto/lookup-card-query.dto';
@@ -46,21 +54,63 @@ export class PartnerSalesService {
     private readonly partnersService: PartnersService,
     private readonly ledgerService: PartnerLedgerService,
     private readonly redemptions: PartnerRedemptionsService,
+    @Inject(STUDENT_SYNC_PROVIDER)
+    private readonly studentSync: StudentSyncProvider,
   ) {}
+
+  private readonly logger = new Logger(PartnerSalesService.name);
 
   /** Card details for a partner's counter: name, card number, status, expiry and eligibility. */
   async lookupCard(userId: string, query: LookupCardQueryDto): Promise<CardLookupView> {
     const { partner } = await this.partnersService.getMembership(userId);
     this.partnersService.assertApproved(partner);
 
+    const now = new Date();
+    const cardNumber = query.cardNumber?.replace(/[\s-]/g, '') ?? '';
+    // The card system is the source of truth for status and holder details. Our own copy is
+    // used only when the card system cannot answer, so a card works without being activated here.
+    if (cardNumber.length > 0 && !query.qrToken) {
+      const fromCardSystem = await this.lookupInCardSystem(cardNumber, now);
+      if (fromCardSystem) return fromCardSystem;
+    }
+
     const card = await this.findCard(query.cardNumber, query.qrToken);
-    const eligibility = evaluateCardEligibility(card, new Date());
+    const eligibility = evaluateCardEligibility(card, now);
 
     return {
       cardNumber: card.cardNumber,
       cardholderName: card.studentProfile?.user?.fullName ?? null,
       cardStatus: card.status,
       expiresAt: card.expiresAt,
+      eligible: eligibility.eligible,
+      reason: eligibility.reason,
+    };
+  }
+
+  /** Null when the card system does not serve this card, or cannot be reached right now. */
+  private async lookupInCardSystem(cardNumber: string, now: Date): Promise<CardLookupView | null> {
+    let profile: ExternalCardProfile | null;
+    try {
+      profile = await this.studentSync.fetchProfile(cardNumber);
+    } catch (error) {
+      this.logger.warn(
+        `Card system lookup failed, using local copy: ${error instanceof Error ? error.message : error}`,
+      );
+      return null;
+    }
+    if (!profile) return null;
+
+    const status = profile.issuerExpired ? SmartCardStatus.EXPIRED : SmartCardStatus.ACTIVE;
+    const expiresAt = profile.expiresAt ? new Date(profile.expiresAt) : null;
+    const eligibility = expiresAt
+      ? evaluateCardEligibility({ status, expiresAt }, now)
+      : { eligible: false, reason: 'This card has no expiry date on record' };
+
+    return {
+      cardNumber: profile.cardNumber,
+      cardholderName: profile.fullName || null,
+      cardStatus: status,
+      expiresAt,
       eligible: eligibility.eligible,
       reason: eligibility.reason,
     };

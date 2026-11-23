@@ -59,5 +59,6 @@ import { UsersModule } from '@/modules/users/users.module';
       },
     },
   ],
+  exports: [STUDENT_SYNC_PROVIDER],
 })
 export class CardActivationModule {}

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
+import { CardActivationModule } from '@/modules/card-activation/card-activation.module';
 import { MediaModule } from '@/modules/media/media.module';
 import { OtpModule } from '@/modules/otp/otp.module';
 import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
@@ -49,6 +50,7 @@ import { PartnersService } from '@/modules/partners/services/partners.service';
     OtpModule,
     MediaModule,
     AuditLogModule,
+    CardActivationModule,
   ],
   controllers: [
     PartnersPublicController,

@@ -98,7 +98,7 @@ export interface CardLookupView {
   cardNumber: string;
   cardholderName: string | null;
   cardStatus: SmartCardStatus;
-  expiresAt: Date;
+  expiresAt: Date | null;
   eligible: boolean;
   reason: string | null;
 }
