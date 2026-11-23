@@ -74,7 +74,7 @@ export class PartnerSalesService {
       if (fromCardSystem) return fromCardSystem;
     }
 
-    const card = await this.findCard(query.cardNumber, query.qrToken);
+    const card = await this.findCard(cardNumber || undefined, query.qrToken);
     const eligibility = evaluateCardEligibility(card, now);
 
     return {
