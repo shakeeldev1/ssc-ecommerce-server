@@ -14,6 +14,7 @@ import { escapeLike } from '@/common/utils/escape-like.util';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
+import type { BloodGroup } from '@/common/blood-group';
 
 export interface CreateUserInput {
   email: string;
@@ -26,6 +27,7 @@ export interface CreateUserInput {
   termsAcceptedAt?: Date | null;
   privacyAcceptedAt?: Date | null;
   legalVersion?: string | null;
+  bloodGroup?: BloodGroup;
 }
 
 @Injectable()

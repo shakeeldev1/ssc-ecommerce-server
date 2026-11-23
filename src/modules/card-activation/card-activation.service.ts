@@ -1,4 +1,5 @@
 import { consentRecord } from '@/common/legal/legal-consent';
+import type { BloodGroup } from '@/common/blood-group';
 import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
@@ -63,6 +64,7 @@ export class CardActivationService {
   async verifyAndCreateAccount(
     cardNumber: string,
     code: string,
+    bloodGroup: BloodGroup,
     ipAddress?: string,
   ): Promise<AuthTokensDto> {
     const normalized = normalizeCardNumber(cardNumber);
@@ -98,6 +100,7 @@ export class CardActivationService {
       fullName: externalProfile.fullName,
       role: UserRole.STUDENT,
       isPasswordSet: false,
+      bloodGroup,
     });
 
     try {

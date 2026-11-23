@@ -1,4 +1,5 @@
 import { LegalConsentDto } from '@/common/legal/legal-consent';
+import { BLOOD_GROUPS, BloodGroup, IsBloodGroup } from '@/common/blood-group';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsEmail,
@@ -31,6 +32,10 @@ export class ApplyVendorDto extends LegalConsentDto {
   @ApiProperty({ example: 'Ali Raza' })
   @IsString()
   fullName: string;
+
+  @ApiProperty({ enum: BLOOD_GROUPS, example: 'O+' })
+  @IsBloodGroup()
+  bloodGroup: BloodGroup;
 
   @ApiPropertyOptional({ example: '+923001234567' })
   @IsOptional()

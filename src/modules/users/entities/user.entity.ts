@@ -7,6 +7,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { BloodGroup, DEFAULT_BLOOD_GROUP } from '@/common/blood-group';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 import { Permission } from '@/modules/team/enums/permission.enum';
 import { UserStatus } from '@/modules/users/enums/user-status.enum';
@@ -32,6 +33,9 @@ export class User {
 
   @Column({ type: 'enum', enum: UserRole })
   role: UserRole;
+
+  @Column({ type: 'varchar', length: 16, name: 'blood_group', default: DEFAULT_BLOOD_GROUP })
+  bloodGroup: BloodGroup;
 
   /** Granted only to staff accounts. Empty for every other role. */
   @Column({ type: 'jsonb', default: () => "'[]'" })

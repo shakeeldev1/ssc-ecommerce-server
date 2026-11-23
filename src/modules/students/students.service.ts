@@ -13,6 +13,7 @@ import { Address } from '@/modules/students/entities/address.entity';
 import { StudentProfile } from '@/modules/students/entities/student-profile.entity';
 import { ExternalHolderType } from '@/modules/students/enums/external-holder-type.enum';
 import { Gender } from '@/modules/students/enums/gender.enum';
+import { User } from '@/modules/users/entities/user.entity';
 import { generateStudentIdNumber } from '@/modules/students/utils/generate-student-id.util';
 
 const PROFILE_RELATIONS = { institution: true, district: true, region: true };
@@ -54,6 +55,15 @@ export class StudentsService {
       dateOfBirth: dto.dateOfBirth ?? profile.dateOfBirth,
       gender: dto.gender ?? profile.gender,
     });
+
+    if (dto.bloodGroup) {
+      // Blood group lives on the user account, shared by every form the person fills in.
+      await this.profilesRepository.manager.update(
+        User,
+        { id: userId },
+        { bloodGroup: dto.bloodGroup },
+      );
+    }
 
     return this.findOrCreateForUser(userId);
   }

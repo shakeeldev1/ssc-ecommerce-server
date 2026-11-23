@@ -60,6 +60,7 @@ export class AuthService {
       passwordHash,
       fullName: dto.fullName,
       role: dto.role,
+      bloodGroup: dto.bloodGroup,
     });
 
     await this.auditLogService.record({

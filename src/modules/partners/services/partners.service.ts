@@ -114,6 +114,7 @@ export class PartnersService {
       passwordHash,
       fullName: dto.ownerFullName,
       role: UserRole.PARTNER,
+      bloodGroup: dto.bloodGroup,
     });
 
     let partner: Partner;

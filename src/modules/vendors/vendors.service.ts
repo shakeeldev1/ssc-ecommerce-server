@@ -53,6 +53,7 @@ export class VendorsService {
       passwordHash,
       fullName: dto.fullName,
       role: dto.role ?? UserRole.VENDOR,
+      bloodGroup: dto.bloodGroup,
     });
 
     await this.vendorsRepository.save(

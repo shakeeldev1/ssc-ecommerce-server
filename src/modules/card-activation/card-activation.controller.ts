@@ -34,7 +34,12 @@ export class CardActivationController {
       'Call POST /auth/set-password next with the returned access token.',
   })
   verify(@Body() dto: VerifyCardActivationDto, @Req() request: Request): Promise<AuthTokensDto> {
-    return this.cardActivationService.verifyAndCreateAccount(dto.cardNumber, dto.code, request.ip);
+    return this.cardActivationService.verifyAndCreateAccount(
+      dto.cardNumber,
+      dto.code,
+      dto.bloodGroup,
+      request.ip,
+    );
   }
 
   @ApiBearerAuth()
