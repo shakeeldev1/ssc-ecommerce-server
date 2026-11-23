@@ -10,6 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Configuration } from '@/config/configuration';
 import {
+  CardProfileOutcome,
   ExternalCardProfile,
   StudentSyncProvider,
 } from '@/modules/card-activation/interfaces/student-sync-provider.interface';
@@ -160,12 +161,23 @@ export class HttpStudentSyncProvider implements StudentSyncProvider {
   }
 
   async fetchProfile(cardNumber: string): Promise<ExternalCardProfile | null> {
+    const outcome = await this.fetchProfileOutcome(cardNumber);
+    return outcome.kind === 'profile' ? outcome.profile : null;
+  }
+
+  async fetchProfileOutcome(cardNumber: string): Promise<CardProfileOutcome> {
     const response = await this.send(this.integrationUrl(cardNumber, 'profile'), {
       headers: { 'x-api-key': this.apiKey },
     });
 
     if (response.status === 404) {
-      return null;
+      const body = await this.readErrorBody(response);
+      const code = body?.errorCode ?? null;
+      // Older card systems send no code; that still means "not found", as before.
+      if (code === null || code === 'CARD_NOT_FOUND') {
+        return { kind: 'not_found' };
+      }
+      return { kind: 'unavailable', code, message: body?.message ?? 'This card is not active.' };
     }
 
     if (!response.ok) {
@@ -182,42 +194,56 @@ export class HttpStudentSyncProvider implements StudentSyncProvider {
     const iSShool = holderType === ExternalHolderType.STUDENT;
 
     return {
-      cardNumber: body.cardNumber,
-      holderType,
-      fullName: body.fullName,
-      email: body.email,
-      contactNumber: body.contactNumber,
-      dateOfBirth: body.dateOfBirth,
-      gender: body.gender,
-      photoUrl: body.photoUrl,
-      institutionName: iSShool ? body.institutionName : null,
-      className: iSShool ? body.className : null,
-      issuedAt: body.issuedAt ?? null,
-      expiresAt: body.expiresAt ?? null,
-      issuerExpired: body.cardStatus === 'expired',
-      holderId: body.holderId ?? null,
-      province: body.province ?? null,
-      district: body.district ?? null,
-      institutionLogoUrl: iSShool ? (body.institutionLogoUrl ?? null) : null,
-      sectionName: iSShool ? (body.sectionName ?? null) : null,
-      rollNumber: iSShool ? (body.rollNumber ?? null) : null,
-      productVariant: body.productVariant ?? null,
-      coverageAmount: body.coverageAmount ?? null,
-      fatherName: body.fatherName ?? null,
-      bFormNumber: iSShool ? (body.bFormNumber ?? null) : null,
-      cnicNumber: iSShool ? null : (body.cnicNumber ?? null),
-      address: body.address ?? null,
-      city: body.city ?? null,
-      guardianName: iSShool ? (body.guardianName ?? null) : null,
-      guardianRelationship: iSShool ? (body.guardianRelationship ?? null) : null,
-      guardianMobile: iSShool ? (body.guardianMobile ?? null) : null,
-      nomineeName: iSShool ? null : (body.nomineeName ?? null),
-      nomineeRelationship: iSShool ? null : (body.nomineeRelationship ?? null),
-      nomineeMobile: iSShool ? null : (body.nomineeMobile ?? null),
-      institutionAddress: iSShool ? (body.institutionAddress ?? null) : null,
-      institutionCity: iSShool ? (body.institutionCity ?? null) : null,
-      institutionContact: iSShool ? (body.institutionContact ?? null) : null,
+      kind: 'profile',
+      profile: {
+        cardNumber: body.cardNumber,
+        holderType,
+        fullName: body.fullName,
+        email: body.email,
+        contactNumber: body.contactNumber,
+        dateOfBirth: body.dateOfBirth,
+        gender: body.gender,
+        photoUrl: body.photoUrl,
+        institutionName: iSShool ? body.institutionName : null,
+        className: iSShool ? body.className : null,
+        issuedAt: body.issuedAt ?? null,
+        expiresAt: body.expiresAt ?? null,
+        issuerExpired: body.cardStatus === 'expired',
+        holderId: body.holderId ?? null,
+        province: body.province ?? null,
+        district: body.district ?? null,
+        institutionLogoUrl: iSShool ? (body.institutionLogoUrl ?? null) : null,
+        sectionName: iSShool ? (body.sectionName ?? null) : null,
+        rollNumber: iSShool ? (body.rollNumber ?? null) : null,
+        productVariant: body.productVariant ?? null,
+        coverageAmount: body.coverageAmount ?? null,
+        fatherName: body.fatherName ?? null,
+        bFormNumber: iSShool ? (body.bFormNumber ?? null) : null,
+        cnicNumber: iSShool ? null : (body.cnicNumber ?? null),
+        address: body.address ?? null,
+        city: body.city ?? null,
+        guardianName: iSShool ? (body.guardianName ?? null) : null,
+        guardianRelationship: iSShool ? (body.guardianRelationship ?? null) : null,
+        guardianMobile: iSShool ? (body.guardianMobile ?? null) : null,
+        nomineeName: iSShool ? null : (body.nomineeName ?? null),
+        nomineeRelationship: iSShool ? null : (body.nomineeRelationship ?? null),
+        nomineeMobile: iSShool ? null : (body.nomineeMobile ?? null),
+        institutionAddress: iSShool ? (body.institutionAddress ?? null) : null,
+        institutionCity: iSShool ? (body.institutionCity ?? null) : null,
+        institutionContact: iSShool ? (body.institutionContact ?? null) : null,
+      },
     };
+  }
+
+  /** Reads the JSON error body of a non-2xx response; null when it is not JSON. */
+  private async readErrorBody(
+    response: Response,
+  ): Promise<{ message?: string; errorCode?: string } | null> {
+    try {
+      return (await response.json()) as { message?: string; errorCode?: string };
+    } catch {
+      return null;
+    }
   }
 
   private integrationUrl(cardNumber: string, action: string): string {

@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ExternalHolderType } from '@/modules/students/enums/external-holder-type.enum';
 import {
+  CardProfileOutcome,
   ExternalCardProfile,
   StudentSyncProvider,
 } from '@/modules/card-activation/interfaces/student-sync-provider.interface';
@@ -46,6 +47,11 @@ export class MockStudentSyncProvider implements StudentSyncProvider {
    * cards as IND-CARD-XXXXXXXX) mock an individual holder; anything else
    * mocks a school-linked student.
    */
+  async fetchProfileOutcome(cardNumber: string): Promise<CardProfileOutcome> {
+    const profile = await this.fetchProfile(cardNumber);
+    return profile ? { kind: 'profile', profile } : { kind: 'not_found' };
+  }
+
   fetchProfile(cardNumber: string): Promise<ExternalCardProfile | null> {
     const email = `${cardNumber.toLowerCase().replace(/[^a-z0-9]/g, '')}@example.com`;
     const issuedAt = new Date().toISOString();

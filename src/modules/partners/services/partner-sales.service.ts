@@ -10,7 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import {
-  ExternalCardProfile,
+  CardProfileOutcome,
   STUDENT_SYNC_PROVIDER,
   type StudentSyncProvider,
 } from '@/modules/card-activation/interfaces/student-sync-provider.interface';
@@ -43,6 +43,14 @@ import {
   toCustomerTransactionView,
   toPartnerTransactionView,
 } from '@/modules/partners/utils/partner-views.util';
+
+/** What a partner is told when the card system knows the card but it cannot be used. */
+const CARD_UNAVAILABLE_MESSAGE: Record<string, string> = {
+  CARD_NOT_ACTIVATED:
+    'This card has not been activated yet. The cardholder must activate it before it can be used at a partner.',
+  CARD_SUSPENDED: 'This card is suspended and cannot be used at a partner.',
+  CARD_UNAVAILABLE: 'This card is not active and cannot be used at a partner.',
+};
 
 @Injectable()
 export class PartnerSalesService {
@@ -87,18 +95,27 @@ export class PartnerSalesService {
     };
   }
 
-  /** Null when the card system does not serve this card, or cannot be reached right now. */
+  /**
+   * Null when the card system does not know this card, or cannot be reached right now.
+   * Throws with the reason when the card system knows the card but it cannot be used.
+   */
   private async lookupInCardSystem(cardNumber: string, now: Date): Promise<CardLookupView | null> {
-    let profile: ExternalCardProfile | null;
+    let outcome: CardProfileOutcome;
     try {
-      profile = await this.studentSync.fetchProfile(cardNumber);
+      outcome = await this.studentSync.fetchProfileOutcome(cardNumber);
     } catch (error) {
       this.logger.warn(
         `Card system lookup failed, using local copy: ${error instanceof Error ? error.message : error}`,
       );
       return null;
     }
-    if (!profile) return null;
+    if (outcome.kind === 'not_found') return null;
+    if (outcome.kind === 'unavailable') {
+      throw new UnprocessableEntityException(
+        CARD_UNAVAILABLE_MESSAGE[outcome.code] ?? outcome.message,
+      );
+    }
+    const profile = outcome.profile;
 
     const status = profile.issuerExpired ? SmartCardStatus.EXPIRED : SmartCardStatus.ACTIVE;
     const expiresAt = profile.expiresAt ? new Date(profile.expiresAt) : null;

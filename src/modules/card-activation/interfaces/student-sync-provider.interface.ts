@@ -63,6 +63,15 @@ export interface ExternalCardProfile {
  * holder's profile. Cards are issued and owned by that system  SS never
  * generates its own card numbers.
  */
+/**
+ * What the card system said about a profile request. `unavailable` carries its
+ * `errorCode` (for example CARD_NOT_ACTIVATED or CARD_SUSPENDED) so SS can explain why.
+ */
+export type CardProfileOutcome =
+  | { kind: 'profile'; profile: ExternalCardProfile }
+  | { kind: 'not_found' }
+  | { kind: 'unavailable'; code: string; message: string };
+
 export interface StudentSyncProvider {
   requestOtp(cardNumber: string): Promise<void>;
   /**
@@ -72,4 +81,5 @@ export interface StudentSyncProvider {
    */
   verifyOtp(cardNumber: string, code: string): Promise<boolean>;
   fetchProfile(cardNumber: string): Promise<ExternalCardProfile | null>;
+  fetchProfileOutcome(cardNumber: string): Promise<CardProfileOutcome>;
 }
