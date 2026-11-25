@@ -34,7 +34,9 @@ import {
 import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-variant.dto';
 import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
 import {
+  ListMyProductsQueryDto,
   ListProductsQueryDto,
+  ProductAdminCounts,
   ProductOwnership,
   SortOption,
 } from '@/modules/catalog/dto/list-products-query.dto';
@@ -62,6 +64,21 @@ const PRODUCT_RELATIONS = {
   category: true,
   brand: true,
 };
+
+/**
+ * Hides a vendor's bank, tax and contact details from callers without the VENDORS
+ * permission. Used by every admin product view so no list can expose account numbers.
+ */
+function maskVendorFinance<T extends { taxId: string | null; contactPhone: string; bankAccountName: string; bankAccountNumber: string; bankName: string }>(vendor: T): T {
+  return {
+    ...vendor,
+    taxId: null,
+    contactPhone: '',
+    bankAccountName: '',
+    bankAccountNumber: '',
+    bankName: '',
+  };
+}
 
 @Injectable()
 export class ProductsService {
@@ -194,24 +211,25 @@ export class ProductsService {
       qb.andWhere('product.name ILIKE :search', { search: `%${escapeLike(query.search)}%` });
     }
 
-    // Price and rating sorts are applied after fetch (they depend on aggregates).
-    qb.orderBy('product.createdAt', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit);
+    // Price sorts run in SQL on products.min_price so pages are correct across the whole catalogue.
+    // Rating sorts still need the aggregate, so they stay in memory for the current page.
+    if (query.sort === SortOption.PRICE_ASC || query.sort === SortOption.PRICE_DESC) {
+      qb.orderBy(
+        'product.minPrice',
+        query.sort === SortOption.PRICE_ASC ? 'ASC' : 'DESC',
+        'NULLS LAST',
+      ).addOrderBy('product.id', 'DESC');
+    } else {
+      qb.orderBy('product.createdAt', 'DESC').addOrderBy('product.id', 'DESC');
+    }
+    qb.skip((page - 1) * limit).take(limit);
 
     const [items, total] = await qb.getManyAndCount();
 
-    // Enrich products with rating stats and perform advanced sorting
+    // Enrich products with rating stats
     const itemsWithStats = await this.attachRatingStats(items);
 
-    // Apply advanced sorting if needed (after fetching all data with ratings)
-    if (query.sort === SortOption.PRICE_ASC || query.sort === SortOption.PRICE_DESC) {
-      itemsWithStats.sort((a, b) => {
-        const priceA = Math.min(...a.variants.map((v) => v.price));
-        const priceB = Math.min(...b.variants.map((v) => v.price));
-        return query.sort === SortOption.PRICE_ASC ? priceA - priceB : priceB - priceA;
-      });
-    } else if (query.sort === SortOption.RATING) {
+    if (query.sort === SortOption.RATING) {
       itemsWithStats.sort(
         (a, b) => (b.ratingStats?.averageRating || 0) - (a.ratingStats?.averageRating || 0),
       );
@@ -236,7 +254,10 @@ export class ProductsService {
     );
   }
 
-  async listAll(query: ListProductsQueryDto): Promise<PaginatedResult<Product>> {
+  async listAll(
+    query: ListProductsQueryDto,
+    actor: AuthenticatedUser,
+  ): Promise<PaginatedResult<Product>> {
     const where: FindOptionsWhere<Product> = {};
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.brandId) where.brandId = query.brandId;
@@ -246,19 +267,32 @@ export class ProductsService {
     if (query.isStudentDiscountEligible !== undefined) {
       where.isStudentDiscountEligible = query.isStudentDiscountEligible;
     }
-    if (query.search) where.name = ILike(`%${escapeLike(query.search)}%`);
+    if (query.approvalStatus) where.approvalStatus = query.approvalStatus;
+    if (query.isActive !== undefined) where.isActive = query.isActive;
+    const term = (query.q ?? query.search)?.trim();
+    if (term) where.name = ILike(`%${escapeLike(term)}%`);
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
+    const direction = query.order === 'asc' ? 'ASC' : 'DESC';
+    const sortField =
+      query.sortBy === 'name' ? 'name' : query.sortBy === 'price' ? 'minPrice' : 'createdAt';
 
     const [items, total] = await this.productsRepository.findAndCount({
       where,
       // The vendor name lets the admin list show who owns each product.
       relations: { ...PRODUCT_RELATIONS, vendor: true },
-      order: { createdAt: 'DESC' },
+      order: { [sortField]: direction, id: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
     });
+
+    // Vendor bank and tax details are reviewed under the VENDORS permission only.
+    if (!hasPermission(actor, Permission.VENDORS)) {
+      for (const item of items) {
+        if (item.vendor) item.vendor = maskVendorFinance(item.vendor);
+      }
+    }
 
     // Enrich with rating stats
     const itemsWithStats = await this.attachRatingStats(items);
@@ -490,14 +524,57 @@ export class ProductsService {
   }
 
   /** A vendor's own catalogue, including inactive listings  not the public storefront view. */
-  async listMine(actor: AuthenticatedUser): Promise<Product[]> {
+  /** The signed-in vendor's own products only, paged and filterable. */
+  async listMine(
+    actor: AuthenticatedUser,
+    query: ListMyProductsQueryDto,
+  ): Promise<PaginatedResult<Product>> {
     const vendorId = await this.vendorsService.getApprovedVendorIdForUser(actor.id);
-    const products = await this.productsRepository.find({
-      where: { vendorId },
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+
+    const where: FindOptionsWhere<Product> = { vendorId };
+    if (query.approvalStatus) where.approvalStatus = query.approvalStatus;
+    if (query.isActive !== undefined) where.isActive = query.isActive;
+    if (query.q?.trim()) where.name = ILike(`%${escapeLike(query.q.trim())}%`);
+
+    const [items, total] = await this.productsRepository.findAndCount({
+      where,
       relations: PRODUCT_RELATIONS,
-      order: { createdAt: 'DESC' },
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
     });
-    return products.map(withStockSummary);
+    return { items: items.map(withStockSummary), total, page, limit };
+  }
+
+  /** Product counts for the admin approval and status tabs, computed in SQL. */
+  async adminCounts(): Promise<ProductAdminCounts> {
+    const rows: { approval_status: ProductApprovalStatus; is_active: boolean; count: number }[] =
+      await this.productsRepository.query(
+        `SELECT approval_status, is_active, COUNT(*)::int AS count
+           FROM products
+          GROUP BY approval_status, is_active`,
+      );
+    const counts: ProductAdminCounts = {
+      pending: 0,
+      approved: 0,
+      rejected: 0,
+      changesRequested: 0,
+      active: 0,
+      inactive: 0,
+    };
+    for (const row of rows) {
+      if (row.approval_status === ProductApprovalStatus.PENDING) counts.pending += row.count;
+      if (row.approval_status === ProductApprovalStatus.APPROVED) counts.approved += row.count;
+      if (row.approval_status === ProductApprovalStatus.REJECTED) counts.rejected += row.count;
+      if (row.approval_status === ProductApprovalStatus.CHANGES_REQUESTED) {
+        counts.changesRequested += row.count;
+      }
+      if (row.is_active) counts.active += row.count;
+      else counts.inactive += row.count;
+    }
+    return counts;
   }
 
   async findOrFail(id: string): Promise<Product> {
@@ -527,14 +604,7 @@ export class ProductsService {
     }
     // Vendor bank and tax details are reviewed under the VENDORS permission, not PRODUCTS.
     if (product.vendor && !hasPermission(actor, Permission.VENDORS)) {
-      product.vendor = {
-        ...product.vendor,
-        taxId: null,
-        contactPhone: '',
-        bankAccountName: '',
-        bankAccountNumber: '',
-        bankName: '',
-      };
+      product.vendor = maskVendorFinance(product.vendor);
     }
     return withStockSummary(product);
   }
@@ -570,6 +640,7 @@ export class ProductsService {
         wholesaleMoq: dto.wholesaleMoq ?? null,
       }),
     );
+    await this.refreshMinPrice(this.dataSource.manager, productId);
     // Vendor stock starts in the vendor's main branch; store stock has no branch.
     const place = product.vendorId
       ? await this.vendorBranchesService.primaryBranchIdFor(product.vendorId)
@@ -596,6 +667,7 @@ export class ProductsService {
 
     await this.dataSource.transaction(async (em) => {
       await em.getRepository(ProductVariant).update(variant.id, dto);
+      await this.refreshMinPrice(em, productId);
 
       const priceChanged =
         dto.price !== undefined &&
@@ -610,6 +682,19 @@ export class ProductsService {
       }
     });
     return this.findVariantOrFail(productId, variantId);
+  }
+
+  /**
+   * Recomputes products.min_price from the product's active variants. Call after every
+   * variant write (create, price change, activation change) so the storefront sort stays correct.
+   */
+  async refreshMinPrice(em: EntityManager, productId: string): Promise<void> {
+    await em.query(
+      `UPDATE products
+          SET min_price = (SELECT MIN(price) FROM product_variants WHERE product_id = $1 AND is_active = true)
+        WHERE id = $1`,
+      [productId],
+    );
   }
 
   async findVariantOrFail(productId: string, variantId: string): Promise<ProductVariant> {

@@ -1,6 +1,18 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { ProductApprovalStatus } from '@/modules/catalog/enums/product-approval-status.enum';
 
 export enum SortOption {
   RELEVANCE = 'relevance',
@@ -80,4 +92,86 @@ export class ListProductsQueryDto {
   @IsOptional()
   @IsEnum(SortOption)
   sort?: SortOption = SortOption.RELEVANCE;
+
+  // ---- Admin list filters (ignored by the storefront) ----
+
+  @ApiPropertyOptional({ enum: ProductApprovalStatus })
+  @IsOptional()
+  @IsEnum(ProductApprovalStatus)
+  approvalStatus?: ProductApprovalStatus;
+
+  @ApiPropertyOptional({ description: 'true = live listings, false = inactive or draft' })
+  @IsOptional()
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => {
+    const raw = obj.isActive;
+    if (raw === undefined) return undefined;
+    return raw === 'true' || raw === true;
+  })
+  @IsBoolean()
+  isActive?: boolean;
+
+  @ApiPropertyOptional({ description: 'Trigram match on the product name (admin list)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
+  @ApiPropertyOptional({ enum: ['createdAt', 'name', 'price'], default: 'createdAt' })
+  @IsOptional()
+  @IsIn(['createdAt', 'name', 'price'])
+  sortBy?: 'createdAt' | 'name' | 'price';
+
+  @ApiPropertyOptional({ enum: ['asc', 'desc'], default: 'desc' })
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  order?: 'asc' | 'desc';
+}
+
+/** The vendor's own product list: paged, with search and the same status filters as the admin list. */
+export class ListMyProductsQueryDto {
+  @ApiPropertyOptional({ default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
+
+  @ApiPropertyOptional({ default: 20, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number = 20;
+
+  @ApiPropertyOptional({ description: 'Name search' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
+  @ApiPropertyOptional({ enum: ProductApprovalStatus })
+  @IsOptional()
+  @IsEnum(ProductApprovalStatus)
+  approvalStatus?: ProductApprovalStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => {
+    const raw = obj.isActive;
+    if (raw === undefined) return undefined;
+    return raw === 'true' || raw === true;
+  })
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+/** Product counts for the admin tabs. */
+export interface ProductAdminCounts {
+  pending: number;
+  approved: number;
+  rejected: number;
+  changesRequested: number;
+  active: number;
+  inactive: number;
 }

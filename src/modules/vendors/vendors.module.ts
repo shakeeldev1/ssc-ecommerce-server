@@ -10,6 +10,7 @@ import { Vendor } from '@/modules/vendors/entities/vendor.entity';
 import { VendorBranchesController } from '@/modules/vendors/vendor-branches.controller';
 import { VendorBranchesService } from '@/modules/vendors/vendor-branches.service';
 import { VendorsController } from '@/modules/vendors/vendors.controller';
+import { AdminVendorsController } from '@/modules/vendors/admin-vendors.controller';
 import { VendorsService } from '@/modules/vendors/vendors.service';
 
 @Module({
@@ -20,7 +21,7 @@ import { VendorsService } from '@/modules/vendors/vendors.service';
     MediaModule,
     AuditLogModule,
   ],
-  controllers: [VendorsController, VendorBranchesController],
+  controllers: [VendorsController, VendorBranchesController, AdminVendorsController],
   providers: [VendorsService, VendorBranchesService],
   exports: [VendorsService, VendorBranchesService],
 })

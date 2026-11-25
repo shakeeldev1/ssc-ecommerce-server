@@ -28,6 +28,14 @@ const escapeField = (value: CsvValue): string => {
  * A leading BOM would help Excel with UTF-8 but is omitted to keep the output
  * clean for programmatic consumers; the controller sets the charset instead.
  */
+/** One CSV line for one row, for streamed exports (no header, no line break). */
+export const csvRow = <T>(row: T, columns: CsvColumn<T>[]): string =>
+  columns.map((column) => escapeField(column.value(row))).join(',');
+
+/** The header line for streamed exports. */
+export const csvHeader = <T>(columns: CsvColumn<T>[]): string =>
+  columns.map((column) => escapeField(column.header)).join(',');
+
 export const toCsv = <T>(rows: T[], columns: CsvColumn<T>[]): string => {
   const header = columns.map((column) => escapeField(column.header)).join(',');
   const lines = rows.map((row) =>

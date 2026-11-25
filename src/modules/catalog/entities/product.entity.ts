@@ -102,6 +102,20 @@ export class Product {
   @Column({ type: 'text', name: 'rejection_reason', nullable: true })
   rejectionReason: string | null;
 
+  /** Cheapest active variant price. Kept in step with variant writes so storefront price sorts run in SQL. */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'min_price',
+    nullable: true,
+    transformer: {
+      to: (value?: number | null) => value,
+      from: (value?: string | null) => (value == null ? null : parseFloat(value)),
+    },
+  })
+  minPrice: number | null;
+
   @OneToMany(() => ProductVariant, (variant) => variant.product)
   variants: ProductVariant[];
 

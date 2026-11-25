@@ -580,33 +580,55 @@ export class OrdersService {
       await this.vendorBranchesService.assertBranchOfVendor(query.branchId, vendorId);
     }
 
-    // Distinct, newest-first order ids that include one of the vendor's items (from the branch, if given).
-    const idQuery = this.ordersRepository
+    // Orders that include one of the vendor's items, with every filter applied in SQL.
+    const base = this.ordersRepository
       .createQueryBuilder('order')
-      .select('order.id', 'id')
       .innerJoin('order_items', 'oi', 'oi.order_id = order.id')
-      .where('oi.vendor_id = :vendorId', { vendorId })
-      .andWhere(query.branchId ? 'oi.branch_id = :branchId' : '1 = 1', {
-        branchId: query.branchId,
-      })
-      .andWhere(query.status ? 'order.status = :status' : '1 = 1', { status: query.status });
+      .where('oi.vendor_id = :vendorId', { vendorId });
 
+    if (query.branchId) base.andWhere('oi.branch_id = :branchId', { branchId: query.branchId });
+    if (query.status) base.andWhere('order.status = :status', { status: query.status });
+    if (query.paymentStatus) {
+      base.andWhere('order.payment_status = :paymentStatus', {
+        paymentStatus: query.paymentStatus,
+      });
+    }
+    // Dates are Pakistan calendar days: from the start of "from" up to the end of "to".
+    if (query.from) {
+      base.andWhere('order.created_at >= :from', { from: pakistanDayStart(query.from) });
+    }
+    if (query.to) {
+      base.andWhere('order.created_at < :to', {
+        to: new Date(pakistanDayStart(query.to).getTime() + DAY_MS),
+      });
+    }
     if (query.search?.trim()) {
       const search = `%${escapeLike(query.search.trim().toLowerCase())}%`;
-      idQuery.andWhere(
+      base.andWhere(
         "(LOWER(order.order_number) LIKE :search OR LOWER(order.shipping_address ->> 'fullName') LIKE :search)",
         { search },
       );
     }
 
-    const idRows = await idQuery
-      .groupBy('order.id')
+    // Total and the requested page are both computed in SQL; nothing is loaded for other pages.
+    const countRow = await base
+      .clone()
+      .select('COUNT(DISTINCT order.id)', 'count')
+      .getRawOne<{ count: string }>();
+    const total = Number(countRow?.count ?? 0);
+
+    const pageRows = await base
+      .clone()
+      .select('order.id', 'id')
       .addSelect('MAX(order.created_at)', 'created_at')
+      .groupBy('order.id')
       .orderBy('created_at', 'DESC')
+      .addOrderBy('order.id', 'DESC')
+      .offset((page - 1) * limit)
+      .limit(limit)
       .getRawMany<{ id: string }>();
 
-    const total = idRows.length;
-    const pageIds = idRows.slice((page - 1) * limit, page * limit).map((row) => row.id);
+    const pageIds = pageRows.map((row) => row.id);
     if (pageIds.length === 0) {
       return { items: [], total, page, limit };
     }

@@ -5,6 +5,8 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import compression from 'compression';
 import { rateLimit } from 'express-rate-limit';
+import { JwtService } from '@nestjs/jwt';
+import { userBudgetKey } from '@/common/rate-limit/user-rate-limit.util';
 import helmet from 'helmet';
 import { AppModule } from '@/app.module';
 import { Configuration } from '@/config/configuration';
@@ -35,6 +37,20 @@ export async function createApp(): Promise<NestExpressApplication> {
 
   app.use(helmet());
   app.use(compression());
+
+  // Signed-in callers on the catalog, vendor and admin routes get a per-user budget (D5) instead
+  // of the shared per-IP budget. The token must verify first; anything else stays on the IP budget.
+  const jwt = app.get(JwtService, { strict: false });
+  const verify = (token: string): { sub?: string } | null => {
+    try {
+      return jwt.verify<{ sub?: string }>(token);
+    } catch {
+      return null;
+    }
+  };
+  const userKey = (req: { path: string; headers: { authorization?: string } }) =>
+    userBudgetKey(req.path, req.headers.authorization, apiPrefix, verify);
+
   app.use(
     rateLimit({
       windowMs: 15 * 60 * 1000,
@@ -43,7 +59,18 @@ export async function createApp(): Promise<NestExpressApplication> {
       legacyHeaders: false,
       // Card status events all come from the card system's single server address, and each
       // is signed and checked, so they are not limited here.
-      skip: (req) => req.path.includes('/integrations/card-events'),
+      skip: (req) => req.path.includes('/integrations/card-events') || userKey(req) !== null,
+    }),
+  );
+  app.use(
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      limit: 3000,
+      standardHeaders: true,
+      legacyHeaders: false,
+      keyGenerator: (req) => userKey(req) ?? '',
+      skip: (req) => userKey(req) === null,
+      message: { success: false, message: 'Too many requests. Please wait a few minutes.' },
     }),
   );
 

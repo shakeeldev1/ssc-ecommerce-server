@@ -15,6 +15,10 @@ import { CardEventsModule } from '@/modules/card-events/card-events.module';
 import { CardDiscountsModule } from '@/modules/card-discounts/card-discounts.module';
 import { CartModule } from '@/modules/cart/cart.module';
 import { CatalogModule } from '@/modules/catalog/catalog.module';
+import { ScheduleModule } from '@nestjs/schedule';
+import { BackgroundJobsModule } from '@/modules/background-jobs/background-jobs.module';
+import { CatalogImportsModule } from '@/modules/catalog-imports/catalog-imports.module';
+import { BulkCatalogModule } from '@/modules/bulk-catalog/bulk-catalog.module';
 import { CommissionModule } from '@/modules/commission/commission.module';
 import { ContactModule } from '@/modules/contact/contact.module';
 import { CouponsModule } from '@/modules/coupons/coupons.module';
@@ -36,6 +40,7 @@ import { ReturnsModule } from '@/modules/returns/returns.module';
 import { ReviewsModule } from '@/modules/reviews/reviews.module';
 import { SmartCardsModule } from '@/modules/smart-cards/smart-cards.module';
 import { StatsModule } from '@/modules/stats/stats.module';
+import { AdminDashboardModule } from '@/modules/admin-dashboard/admin-dashboard.module';
 import { StudentsModule } from '@/modules/students/students.module';
 import { UsersModule } from '@/modules/users/users.module';
 import { AdminDetailsModule } from '@/modules/admin-details/admin-details.module';
@@ -78,6 +83,10 @@ import { WishlistModule } from '@/modules/wishlist/wishlist.module';
     PartnersModule,
     SupportModule,
     CatalogModule,
+    ScheduleModule.forRoot(),
+    BackgroundJobsModule,
+    CatalogImportsModule,
+    BulkCatalogModule,
     PricingModule,
     WholesaleModule,
     CommissionModule,
@@ -91,6 +100,7 @@ import { WishlistModule } from '@/modules/wishlist/wishlist.module';
     ContactModule,
     ReportsModule,
     StatsModule,
+    AdminDashboardModule,
     SeedModule,
   ],
   providers: [

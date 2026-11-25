@@ -28,7 +28,11 @@ import { Roles } from '@/modules/auth/decorators/roles.decorator';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-variant.dto';
 import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
-import { ListProductsQueryDto } from '@/modules/catalog/dto/list-products-query.dto';
+import {
+  ListMyProductsQueryDto,
+  ListProductsQueryDto,
+  ProductAdminCounts,
+} from '@/modules/catalog/dto/list-products-query.dto';
 import { UpdateProductApprovalDto } from '@/modules/catalog/dto/update-product-approval.dto';
 import { SetVariantStockDto } from '@/modules/catalog/dto/set-variant-stock.dto';
 import { UpdateProductVariantDto } from '@/modules/catalog/dto/update-product-variant.dto';
@@ -62,8 +66,11 @@ export class ProductsController {
   @Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
   @ApiBearerAuth()
   @ApiOperation({ summary: "List the current vendor's own products (including inactive ones)" })
-  listMine(@CurrentUser() user: AuthenticatedUser): Promise<Product[]> {
-    return this.productsService.listMine(user);
+  listMine(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListMyProductsQueryDto,
+  ): Promise<PaginatedResult<Product>> {
+    return this.productsService.listMine(user, query);
   }
 
   @Get('admin/all')
@@ -71,8 +78,21 @@ export class ProductsController {
   @RequirePermission(Permission.PRODUCTS)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Admin: list every product including inactive/draft listings' })
-  listAll(@Query() query: ListProductsQueryDto): Promise<PaginatedResult<Product>> {
-    return this.productsService.listAll(query);
+  listAll(
+    @Query() query: ListProductsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<PaginatedResult<Product>> {
+    return this.productsService.listAll(query, user);
+  }
+
+  // Declared before admin/:id so the literal path is not read as an id.
+  @Get('admin/counts')
+  @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.PRODUCTS)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Admin: product counts by approval and active state (SQL)' })
+  adminCounts(): Promise<ProductAdminCounts> {
+    return this.productsService.adminCounts();
   }
 
   @Get('admin/:id')

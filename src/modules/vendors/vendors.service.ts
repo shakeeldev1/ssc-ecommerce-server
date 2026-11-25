@@ -7,7 +7,13 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { DataSource, EntityManager, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, FindOptionsWhere, ILike, Not, Repository } from 'typeorm';
+import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
+import { escapeLike } from '@/common/utils/escape-like.util';
+import {
+  ListAdminVendorsQueryDto,
+  VendorStatusCounts,
+} from '@/modules/vendors/dto/list-admin-vendors-query.dto';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { MediaService } from '@/modules/media/media.service';
 import { OtpPurpose } from '@/modules/otp/enums/otp-purpose.enum';
@@ -145,6 +151,42 @@ export class VendorsService {
       where: status ? { status } : {},
       order: { createdAt: 'DESC' },
     });
+  }
+
+  /** Admin: one page of vendors, optionally filtered by status and matched on business name. */
+  async listPaged(query: ListAdminVendorsQueryDto): Promise<PaginatedResult<Vendor>> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const where: FindOptionsWhere<Vendor> = {};
+    if (query.status) where.status = query.status;
+    if (query.q?.trim()) where.businessName = ILike(`%${escapeLike(query.q.trim())}%`);
+
+    const [items, total] = await this.vendorsRepository.findAndCount({
+      where,
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    return { items, total, page, limit };
+  }
+
+  /** Admin: vendor counts per status, computed in SQL. */
+  async countByStatus(): Promise<VendorStatusCounts> {
+    const rows: { status: VendorStatus; count: number }[] = await this.vendorsRepository.query(
+      `SELECT status, COUNT(*)::int AS count FROM vendors GROUP BY status`,
+    );
+    const counts: VendorStatusCounts = {
+      pending: 0,
+      approved: 0,
+      suspended: 0,
+      blocked: 0,
+      rejected: 0,
+      deactivated: 0,
+    };
+    for (const row of rows) {
+      if (row.status in counts) counts[row.status as keyof VendorStatusCounts] += row.count;
+    }
+    return counts;
   }
 
   /** Public  only ever the handful of fields safe to show on the storefront. */
