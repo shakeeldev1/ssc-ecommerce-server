@@ -8,6 +8,17 @@ import { InventoryAdjustment } from '@/modules/inventory/entities/inventory-adju
 import { StockReservation } from '@/modules/inventory/entities/stock-reservation.entity';
 import { rankAllocationCandidates } from '@/modules/inventory/utils/stock-allocation.util';
 import { VendorBranchStatus } from '@/modules/vendors/enums/vendor-branch-status.enum';
+import { ListLowStockQueryDto } from '@/modules/inventory/dto/list-low-stock-query.dto';
+import { escapeLike } from '@/common/utils/escape-like.util';
+import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
+
+/** Totals across every low-stock row, shown on the inventory cards. */
+export interface LowStockStats {
+  count: number;
+  outOfStock: number;
+  deficit: number;
+  damaged: number;
+}
 
 const DEFAULT_RESERVATION_HOLD_MINUTES = 15;
 
@@ -78,14 +89,68 @@ export class InventoryService {
   }
 
   /** Stock rows that count as sellable or worth alerting on: store rows and rows of active branches. */
-  async listLowStock(): Promise<Inventory[]> {
-    // Load variant + product so the admin report can show names/SKUs, not just ids.
-    const inventories = await this.inventoryRepository.find({
-      relations: { productVariant: { product: true }, branch: true },
-    });
-    return inventories.filter(
-      (inv) => isPlaceActive(inv.branch) && inv.availableQuantity <= inv.lowStockThreshold,
-    );
+  /**
+   * Stock rows at or below their threshold, paged in SQL. A row with no branch is store-owned
+   * stock and always counts; a row with a branch counts only while that branch is active (the same
+   * rule as isPlaceActive).
+   */
+  async listLowStock(
+    query: ListLowStockQueryDto,
+  ): Promise<PaginatedResult<Inventory> & { stats: LowStockStats }> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 50;
+    const term = query.q?.trim();
+
+    const rows = this.inventoryRepository
+      .createQueryBuilder('inv')
+      .leftJoinAndSelect('inv.productVariant', 'variant')
+      .leftJoinAndSelect('variant.product', 'product')
+      .leftJoinAndSelect('inv.branch', 'branch')
+      .where('(inv.branchId IS NULL OR branch.status = :activeStatus)', {
+        activeStatus: VendorBranchStatus.ACTIVE,
+      })
+      .andWhere('inv.availableQuantity <= inv.lowStockThreshold');
+    if (term) {
+      rows.andWhere('(product.name ILIKE :pattern OR variant.sku ILIKE :pattern)', {
+        pattern: `%${escapeLike(term)}%`,
+      });
+    }
+    const [items, total] = await rows
+      .orderBy('inv.availableQuantity', 'ASC')
+      .addOrderBy('inv.id', 'ASC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    // Card totals cover the whole low-stock set (not the search or the page), computed in SQL.
+    const summary = await this.inventoryRepository
+      .createQueryBuilder('inv')
+      .leftJoin('inv.branch', 'branch')
+      .where('(inv.branchId IS NULL OR branch.status = :activeStatus)', {
+        activeStatus: VendorBranchStatus.ACTIVE,
+      })
+      .andWhere('inv.availableQuantity <= inv.lowStockThreshold')
+      .select('COUNT(*)', 'count')
+      .addSelect('COUNT(*) FILTER (WHERE inv.available_quantity <= 0)', 'outOfStock')
+      .addSelect(
+        'COALESCE(SUM(GREATEST(inv.low_stock_threshold - inv.available_quantity, 0)), 0)',
+        'deficit',
+      )
+      .addSelect('COALESCE(SUM(inv.damaged_quantity), 0)', 'damaged')
+      .getRawOne<{ count: string; outOfStock: string; deficit: string; damaged: string }>();
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      stats: {
+        count: Number(summary?.count ?? 0),
+        outOfStock: Number(summary?.outOfStock ?? 0),
+        deficit: Number(summary?.deficit ?? 0),
+        damaged: Number(summary?.damaged ?? 0),
+      },
+    };
   }
 
   async listAdjustments(

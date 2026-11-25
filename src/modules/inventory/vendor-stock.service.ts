@@ -3,10 +3,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
+import { escapeLike } from '@/common/utils/escape-like.util';
+import { nameSearchParams, nameSearchSql } from '@/common/utils/name-search.util';
 import {
   SetBranchStockDto,
   TransferBranchStockDto,
 } from '@/modules/inventory/dto/vendor-stock.dto';
+import { VendorStockQueryDto } from '@/modules/inventory/dto/vendor-stock-query.dto';
 import { Inventory } from '@/modules/inventory/entities/inventory.entity';
 import { InventoryAdjustment } from '@/modules/inventory/entities/inventory-adjustment.entity';
 import { InventoryService } from '@/modules/inventory/inventory.service';
@@ -38,7 +41,12 @@ export interface VendorStockRow {
 
 export interface VendorStockOverview {
   branches: VendorBranch[];
+  /** Only the requested page of variants. */
   variants: VendorStockRow[];
+  /** Variants matching the search and filter, across all pages. */
+  total: number;
+  page: number;
+  limit: number;
 }
 
 const toPlace = (row: Inventory): VendorStockPlace => ({
@@ -68,21 +76,58 @@ export class VendorStockService {
     private readonly auditLogService: AuditLogService,
   ) {}
 
-  async overview(userId: string): Promise<VendorStockOverview> {
+  async overview(userId: string, query: VendorStockQueryDto = {}): Promise<VendorStockOverview> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 25;
+    const term = query.q?.trim() ?? '';
     const vendorId = await this.vendorsService.getApprovedVendorIdForUser(userId);
     const branches = await this.vendorBranchesService.listMine(userId);
-    const variants = await this.variantsRepository.find({
-      where: { product: { vendorId } },
-      relations: { product: true },
-      order: { sku: 'ASC' },
-    });
+    const branchIds = branches.map((branch) => branch.id);
 
+    // Filtering, counting and paging all happen in SQL, scoped to the vendor's own products.
+    const builder = this.variantsRepository
+      .createQueryBuilder('variant')
+      .innerJoinAndSelect('variant.product', 'product')
+      .where('product.vendorId = :vendorId', { vendorId });
+
+    if (term) {
+      builder.andWhere(
+        `(variant.sku ILIKE :skuLike OR ${nameSearchSql('product.name', 'nameLike', 'nameTerm')})`,
+        { skuLike: `%${escapeLike(term)}%`, ...nameSearchParams(term, 'nameLike', 'nameTerm') },
+      );
+    }
+
+    if (query.lowOnly) {
+      if (branchIds.length > 0) {
+        builder.andWhere(
+          `EXISTS (
+             SELECT 1 FROM inventories inv
+             WHERE inv.product_variant_id = variant.id
+               AND inv.branch_id IN (:...branchIds)
+               AND (inv.available_quantity <= 0 OR inv.available_quantity <= inv.low_stock_threshold)
+           )`,
+          { branchIds },
+        );
+      } else {
+        builder.andWhere('1 = 0');
+      }
+    }
+
+    const total = await builder.clone().getCount();
+    const variants = await builder
+      .orderBy('variant.sku', 'ASC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getMany();
+
+    // Stock rows are loaded only for the variants on this page.
+    const pageIds = variants.map((variant) => variant.id);
     const rows =
-      branches.length > 0 && variants.length > 0
+      branchIds.length > 0 && pageIds.length > 0
         ? await this.inventoryRepository.find({
             where: {
-              productVariantId: In(variants.map((variant) => variant.id)),
-              branchId: In(branches.map((branch) => branch.id)),
+              productVariantId: In(pageIds),
+              branchId: In(branchIds),
             },
           })
         : [];
@@ -97,6 +142,9 @@ export class VendorStockService {
         attributes: variant.attributes,
         places: rows.filter((row) => row.productVariantId === variant.id).map(toPlace),
       })),
+      total,
+      page,
+      limit,
     };
   }
 

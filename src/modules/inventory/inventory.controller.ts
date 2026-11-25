@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Param, Post, ParseUUIDPipe } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, ParseUUIDPipe, Query } from '@nestjs/common';
+import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
+import { ListLowStockQueryDto } from '@/modules/inventory/dto/list-low-stock-query.dto';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
@@ -9,7 +11,7 @@ import { ManualAdjustmentDto } from '@/modules/inventory/dto/manual-adjustment.d
 import { MarkDamagedDto } from '@/modules/inventory/dto/mark-damaged.dto';
 import { RecordReturnDto } from '@/modules/inventory/dto/record-return.dto';
 import { RestockDto } from '@/modules/inventory/dto/restock.dto';
-import { InventoryService } from '@/modules/inventory/inventory.service';
+import { InventoryService, LowStockStats } from '@/modules/inventory/inventory.service';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 
 /**
@@ -24,9 +26,11 @@ export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) {}
 
   @Get('low-stock')
-  @ApiOperation({ summary: 'List stock rows at or below their low-stock threshold' })
-  listLowStock(): Promise<Inventory[]> {
-    return this.inventoryService.listLowStock();
+  @ApiOperation({ summary: 'List stock rows at or below their low-stock threshold (paged)' })
+  listLowStock(
+    @Query() query: ListLowStockQueryDto,
+  ): Promise<PaginatedResult<Inventory> & { stats: LowStockStats }> {
+    return this.inventoryService.listLowStock(query);
   }
 
   @Get('variants/:variantId')

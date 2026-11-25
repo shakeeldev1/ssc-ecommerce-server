@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
@@ -7,6 +7,7 @@ import {
   SetBranchStockDto,
   TransferBranchStockDto,
 } from '@/modules/inventory/dto/vendor-stock.dto';
+import { VendorStockQueryDto } from '@/modules/inventory/dto/vendor-stock-query.dto';
 import { Inventory } from '@/modules/inventory/entities/inventory.entity';
 import { InventoryAdjustment } from '@/modules/inventory/entities/inventory-adjustment.entity';
 import { VendorStockOverview, VendorStockService } from '@/modules/inventory/vendor-stock.service';
@@ -22,8 +23,11 @@ export class VendorStockController {
   @Get()
   @Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
   @ApiOperation({ summary: 'Vendor: stock of every product at every branch, with status' })
-  overview(@CurrentUser() user: AuthenticatedUser): Promise<VendorStockOverview> {
-    return this.vendorStockService.overview(user.id);
+  overview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: VendorStockQueryDto,
+  ): Promise<VendorStockOverview> {
+    return this.vendorStockService.overview(user.id, query);
   }
 
   @Put(':variantId/branches/:branchId')
