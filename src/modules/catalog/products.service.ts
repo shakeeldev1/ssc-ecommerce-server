@@ -15,13 +15,16 @@ import {
   DataSource,
   EntityManager,
   FindOptionsWhere,
-  ILike,
   IsNull,
   Not,
   Repository,
 } from 'typeorm';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
-import { escapeLike } from '@/common/utils/escape-like.util';
+import {
+  nameSearchParams,
+  nameSearchSql,
+  nameSearchWhere,
+} from '@/common/utils/name-search.util';
 import { slugify } from '@/common/utils/slug.util';
 import { Configuration } from '@/config/configuration';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
@@ -207,8 +210,12 @@ export class ProductsService {
         studentEligible: query.isStudentDiscountEligible,
       });
     }
-    if (query.search) {
-      qb.andWhere('product.name ILIKE :search', { search: `%${escapeLike(query.search)}%` });
+    const searchTerm = query.search?.trim() ?? '';
+    if (searchTerm) {
+      qb.andWhere(
+        nameSearchSql('product.name', 'searchLike', 'searchTerm'),
+        nameSearchParams(searchTerm, 'searchLike', 'searchTerm'),
+      );
     }
 
     // Price sorts run in SQL on products.min_price so pages are correct across the whole catalogue.
@@ -219,6 +226,12 @@ export class ProductsService {
         query.sort === SortOption.PRICE_ASC ? 'ASC' : 'DESC',
         'NULLS LAST',
       ).addOrderBy('product.id', 'DESC');
+    } else if (searchTerm) {
+      // With a search term, the closest name matches come first, then newest.
+      qb.addSelect('word_similarity(:searchTerm, product.name)', 'product_search_rank')
+        .orderBy('product_search_rank', 'DESC')
+        .addOrderBy('product.createdAt', 'DESC')
+        .addOrderBy('product.id', 'DESC');
     } else {
       qb.orderBy('product.createdAt', 'DESC').addOrderBy('product.id', 'DESC');
     }
@@ -270,7 +283,7 @@ export class ProductsService {
     if (query.approvalStatus) where.approvalStatus = query.approvalStatus;
     if (query.isActive !== undefined) where.isActive = query.isActive;
     const term = (query.q ?? query.search)?.trim();
-    if (term) where.name = ILike(`%${escapeLike(term)}%`);
+    if (term) where.name = nameSearchWhere(term);
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
@@ -448,11 +461,13 @@ export class ProductsService {
       }
       return null;
     }
-    if (!branchId) {
+    // No branch named: stock goes to the vendor's default branch (same rule as catalog import).
+    const target = branchId ?? (await this.vendorBranchesService.defaultBranchIdFor(product.vendorId));
+    if (!target) {
       throw new BadRequestException('Choose the branch this stock belongs to');
     }
-    await this.vendorBranchesService.assertBranchOfVendor(branchId, product.vendorId);
-    return branchId;
+    await this.vendorBranchesService.assertBranchOfVendor(target, product.vendorId);
+    return target;
   }
 
   private async transitionApproval(
@@ -536,7 +551,7 @@ export class ProductsService {
     const where: FindOptionsWhere<Product> = { vendorId };
     if (query.approvalStatus) where.approvalStatus = query.approvalStatus;
     if (query.isActive !== undefined) where.isActive = query.isActive;
-    if (query.q?.trim()) where.name = ILike(`%${escapeLike(query.q.trim())}%`);
+    if (query.q?.trim()) where.name = nameSearchWhere(query.q.trim());
 
     const [items, total] = await this.productsRepository.findAndCount({
       where,

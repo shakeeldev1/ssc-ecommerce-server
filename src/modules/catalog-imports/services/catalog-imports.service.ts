@@ -13,6 +13,7 @@ import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-va
 import { ProductsService } from '@/modules/catalog/products.service';
 import { Category } from '@/modules/catalog/entities/category.entity';
 import { Brand } from '@/modules/catalog/entities/brand.entity';
+import { Product } from '@/modules/catalog/entities/product.entity';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { BackgroundJobsService } from '@/modules/background-jobs/services/background-jobs.service';
 import { BackgroundJob } from '@/modules/background-jobs/entities/background-job.entity';
@@ -343,14 +344,15 @@ export class CatalogImportsService implements OnModuleInit {
       const brandIds = new Map(
         (await this.brandsRepository.find({ select: { id: true, name: true } })).map((b) => [b.name.toLowerCase(), b.id]),
       );
-      const branchIds = new Map(
-        (await this.branches.listMine(payload.vendorUserId)).map((b) => [b.name.toLowerCase(), b.id]),
-      );
+      const vendorBranches = await this.branches.listMine(payload.vendorUserId);
+      const branchIds = new Map(vendorBranches.map((b) => [b.name.toLowerCase(), b.id]));
+      // A blank branch_name (as in the template example row) stocks the vendor's primary branch.
+      const primaryBranchId = vendorBranches.find((b) => b.isPrimary)?.id ?? vendorBranches[0]?.id;
 
       const groups = this.groupByProduct(rows, payload.header);
       let processed = 0;
       for (const group of groups) {
-        await this.commitProductGroup(group, vendorContext, categoryIds, brandIds, branchIds);
+        await this.commitProductGroup(group, vendorContext, categoryIds, brandIds, branchIds, primaryBranchId);
         processed += group.rows.length;
         await this.jobs.updateProgress(job.id, processed);
       }
@@ -404,8 +406,11 @@ export class CatalogImportsService implements OnModuleInit {
     categoryIds: Map<string, string>,
     brandIds: Map<string, string>,
     branchIds: Map<string, string>,
+    primaryBranchId: string | undefined,
   ): Promise<void> {
     const first = group.rows[0].cells;
+    let createdProductId: string | null = null;
+    const outcomes: Array<{ rowId: string; ok: boolean; errorText?: string }> = [];
     try {
       const product = await this.products.create(
         {
@@ -421,6 +426,7 @@ export class CatalogImportsService implements OnModuleInit {
         vendor.actor,
       );
 
+      createdProductId = product.id;
       for (const { row, cells } of group.rows) {
         try {
           const attributes = parseAttributes(cells.variant_attributes);
@@ -440,22 +446,45 @@ export class CatalogImportsService implements OnModuleInit {
             await this.products.setVariantStock(
               product.id,
               variant.id,
-              cells.branch_name ? branchIds.get(cells.branch_name.toLowerCase()) : undefined,
+              cells.branch_name ? branchIds.get(cells.branch_name.toLowerCase()) : primaryBranchId,
               quantity,
               vendor.actor,
               'Initial stock (catalog import)',
             );
           }
-          await this.rowsRepository.update(row.id, { outcome: 'created', productId: product.id });
+          outcomes.push({ rowId: row.id, ok: true });
         } catch (error) {
-          await this.rowsRepository.update(row.id, {
-            outcome: 'failed',
+          outcomes.push({
+            rowId: row.id,
+            ok: false,
             errorText: error instanceof Error ? error.message : String(error),
           });
         }
       }
+
+      // A product is all-or-nothing: if any of its rows failed, remove the product so no partial
+      // product is left. Variants, stock and images cascade with it. Other products still commit.
+      const failure = outcomes.find((o) => !o.ok);
+      if (failure) {
+        await this.dataSource.getRepository(Product).delete(product.id);
+        for (const outcome of outcomes) {
+          await this.rowsRepository.update(outcome.rowId, {
+            outcome: 'failed',
+            errorText: outcome.ok
+              ? `Not created: another row of this product failed (${failure.errorText})`
+              : outcome.errorText,
+          });
+        }
+        return;
+      }
+      for (const outcome of outcomes) {
+        await this.rowsRepository.update(outcome.rowId, { outcome: 'created', productId: product.id });
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (createdProductId) {
+        await this.dataSource.getRepository(Product).delete(createdProductId);
+      }
       for (const { row } of group.rows) {
         await this.rowsRepository.update(row.id, {
           outcome: 'failed',

@@ -25,6 +25,7 @@ import {
   MAX_IMAGE_BYTES,
 } from '@/modules/catalog-imports/services/catalog-image-batch.service';
 import { MAX_IMPORT_BYTES } from '@/modules/catalog-imports/utils/import-validation';
+import { RawResponse } from '@/common/decorators/raw-response.decorator';
 
 /** Accepts a CSV by extension or by a CSV-like MIME type (browsers vary). */
 export function assertCsvUpload(file: Express.Multer.File | undefined): Buffer {
@@ -46,6 +47,7 @@ export class VendorCatalogImportsController {
   ) {}
 
   @Get('imports/template.csv')
+  @RawResponse()
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="products-template.csv"')
   template(): string {

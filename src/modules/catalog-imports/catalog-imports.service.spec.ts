@@ -74,7 +74,10 @@ const buildImports = (rows: ReturnType<typeof storedRow>[]) => {
     products as never,
     { getApprovedVendorIdForUser: vi.fn(async () => 'v1') } as never,
     { listMine: vi.fn(async () => [{ id: 'b1', name: 'Main Branch' }]) } as never,
-    { transaction: vi.fn(async (cb: (em: unknown) => unknown) => cb({ getRepository: () => rowsRepository })) } as never,
+    {
+      transaction: vi.fn(async (cb: (em: unknown) => unknown) => cb({ getRepository: () => rowsRepository })),
+      getRepository: () => ({ delete: vi.fn(async () => undefined) }),
+    } as never,
     rowsRepository as never,
     { find: vi.fn(async () => [{ id: 'c1', slug: 'notebooks' }]) } as never,
     { find: vi.fn(async () => []) } as never,
@@ -88,7 +91,7 @@ const buildImports = (rows: ReturnType<typeof storedRow>[]) => {
 };
 
 describe('commit isolation', () => {
-  it('a failing row is recorded as failed while the other rows of the file are still created', async () => {
+  it('a product with a failing row is removed whole; other products still commit', async () => {
     const rows = [
       storedRow('r1', 2, product('a', 'A-1')),
       storedRow('r2', 3, product('a', 'A-2')),
@@ -103,7 +106,11 @@ describe('commit isolation', () => {
     });
 
     expect(finalStatus).toBe(BackgroundJobStatus.DONE);
-    expect(rowsRepository.update).toHaveBeenCalledWith('r1', { outcome: 'created', productId: 'p-A' });
+    // Product A has a failing row, so it is removed as a whole and none of its rows are created.
+    expect(rowsRepository.update).toHaveBeenCalledWith('r1', {
+      outcome: 'failed',
+      errorText: 'Not created: another row of this product failed (Variant price is invalid)',
+    });
     expect(rowsRepository.update).toHaveBeenCalledWith('r2', {
       outcome: 'failed',
       errorText: 'Variant price is invalid',

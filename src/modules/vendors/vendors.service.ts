@@ -7,9 +7,9 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { DataSource, EntityManager, FindOptionsWhere, ILike, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, FindOptionsWhere, Not, Repository } from 'typeorm';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
-import { escapeLike } from '@/common/utils/escape-like.util';
+import { nameSearchWhere } from '@/common/utils/name-search.util';
 import {
   ListAdminVendorsQueryDto,
   VendorStatusCounts,
@@ -62,18 +62,28 @@ export class VendorsService {
       bloodGroup: dto.bloodGroup,
     });
 
-    await this.vendorsRepository.save(
-      this.vendorsRepository.create({
-        userId: user.id,
-        businessName: dto.businessName,
-        businessType: dto.businessType ?? null,
-        taxId: dto.taxId ?? null,
-        contactPhone: dto.contactPhone,
-        bankAccountName: dto.bankAccountName,
-        bankAccountNumber: dto.bankAccountNumber,
-        bankName: dto.bankName,
-      }),
-    );
+    try {
+      await this.vendorsRepository.save(
+        this.vendorsRepository.create({
+          userId: user.id,
+          businessName: dto.businessName,
+          businessType: dto.businessType ?? null,
+          taxId: dto.taxId ?? null,
+          contactPhone: dto.contactPhone,
+          bankAccountName: dto.bankAccountName,
+          bankAccountNumber: dto.bankAccountNumber,
+          bankName: dto.bankName,
+        }),
+      );
+
+      // If the verification email cannot be sent (for example SMTP is not configured),
+      // the application is rolled back below so the applicant can retry with the same email.
+      await this.otpService.requestOtp(user.email, OtpPurpose.EMAIL_VERIFICATION);
+    } catch (error) {
+      await this.vendorsRepository.delete({ userId: user.id });
+      await this.usersService.removeById(user.id);
+      throw error;
+    }
 
     await this.auditLogService.record({
       actorUserId: user.id,
@@ -81,8 +91,6 @@ export class VendorsService {
       entityName: 'Vendor',
       entityId: user.id,
     });
-
-    await this.otpService.requestOtp(user.email, OtpPurpose.EMAIL_VERIFICATION);
 
     return {
       email: user.email,
@@ -159,7 +167,7 @@ export class VendorsService {
     const limit = query.limit ?? 20;
     const where: FindOptionsWhere<Vendor> = {};
     if (query.status) where.status = query.status;
-    if (query.q?.trim()) where.businessName = ILike(`%${escapeLike(query.q.trim())}%`);
+    if (query.q?.trim()) where.businessName = nameSearchWhere(query.q.trim());
 
     const [items, total] = await this.vendorsRepository.findAndCount({
       where,

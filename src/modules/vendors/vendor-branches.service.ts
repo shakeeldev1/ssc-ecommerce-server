@@ -219,6 +219,20 @@ export class VendorBranchesService {
     return main.id;
   }
 
+  /**
+   * The branch that stock goes to when a request names none: the primary branch, or the
+   * vendor's oldest branch when none is primary. Null when the vendor has no branch. Unlike
+   * primaryBranchIdFor, it never creates one. Matches the rule used by catalog import.
+   */
+  async defaultBranchIdFor(vendorId: string): Promise<string | null> {
+    const branches = await this.branchesRepository.find({
+      where: { vendorId },
+      order: { isPrimary: 'DESC', createdAt: 'ASC' },
+      select: { id: true },
+    });
+    return branches[0]?.id ?? null;
+  }
+
   /** Throws unless the branch belongs to this vendor. Used for branch ids that arrive in a request. */
   async assertBranchOfVendor(branchId: string, vendorId: string): Promise<VendorBranch> {
     const branch = await this.branchesRepository.findOne({ where: { id: branchId, vendorId } });

@@ -28,6 +28,7 @@ import {
   MAX_IMAGE_BYTES,
 } from '@/modules/catalog-imports/services/catalog-image-batch.service';
 import { MAX_IMPORT_BYTES } from '@/modules/catalog-imports/utils/import-validation';
+import { RawResponse } from '@/common/decorators/raw-response.decorator';
 import { assertCsvUpload } from '@/modules/catalog-imports/controllers/vendor-catalog-imports.controller';
 
 /**
@@ -44,6 +45,7 @@ export class AdminCatalogImportsController {
   ) {}
 
   @Get('imports/template.csv')
+  @RawResponse()
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="products-template-admin.csv"')
   template(): string {
