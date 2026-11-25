@@ -167,7 +167,11 @@ export class VendorsService {
     const limit = query.limit ?? 20;
     const where: FindOptionsWhere<Vendor> = {};
     if (query.status) where.status = query.status;
-    if (query.q?.trim()) where.businessName = nameSearchWhere(query.q.trim());
+    if (query.q?.trim())
+      where.businessName = nameSearchWhere(query.q.trim(), {
+        table: 'vendors',
+        column: 'business_name',
+      });
 
     const [items, total] = await this.vendorsRepository.findAndCount({
       where,

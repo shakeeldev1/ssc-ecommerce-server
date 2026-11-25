@@ -92,7 +92,7 @@ export class VendorStockService {
 
     if (term) {
       builder.andWhere(
-        `(variant.sku ILIKE :skuLike OR ${nameSearchSql('product.name', 'nameLike', 'nameTerm')})`,
+        `(variant.sku ILIKE :skuLike OR ${nameSearchSql('product.name', 'nameLike', 'nameTerm', { table: 'products', column: 'name' })})`,
         { skuLike: `%${escapeLike(term)}%`, ...nameSearchParams(term, 'nameLike', 'nameTerm') },
       );
     }

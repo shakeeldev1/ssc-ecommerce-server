@@ -213,7 +213,7 @@ export class ProductsService {
     const searchTerm = query.search?.trim() ?? '';
     if (searchTerm) {
       qb.andWhere(
-        nameSearchSql('product.name', 'searchLike', 'searchTerm'),
+        nameSearchSql('product.name', 'searchLike', 'searchTerm', { table: 'products', column: 'name' }),
         nameSearchParams(searchTerm, 'searchLike', 'searchTerm'),
       );
     }
@@ -283,7 +283,7 @@ export class ProductsService {
     if (query.approvalStatus) where.approvalStatus = query.approvalStatus;
     if (query.isActive !== undefined) where.isActive = query.isActive;
     const term = (query.q ?? query.search)?.trim();
-    if (term) where.name = nameSearchWhere(term);
+    if (term) where.name = nameSearchWhere(term, { table: 'products', column: 'name' });
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
@@ -551,7 +551,8 @@ export class ProductsService {
     const where: FindOptionsWhere<Product> = { vendorId };
     if (query.approvalStatus) where.approvalStatus = query.approvalStatus;
     if (query.isActive !== undefined) where.isActive = query.isActive;
-    if (query.q?.trim()) where.name = nameSearchWhere(query.q.trim());
+    if (query.q?.trim())
+      where.name = nameSearchWhere(query.q.trim(), { table: 'products', column: 'name' });
 
     const [items, total] = await this.productsRepository.findAndCount({
       where,
