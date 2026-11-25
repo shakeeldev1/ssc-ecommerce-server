@@ -60,6 +60,8 @@ export class MockStudentSyncProvider implements StudentSyncProvider {
     if (cardNumber.toUpperCase().startsWith('IND-')) {
       return Promise.resolve({
         cardNumber,
+        institutionId: null,
+        franchiseId: null,
         holderType: ExternalHolderType.INDIVIDUAL,
         fullName: `Test Individual ${cardNumber}`,
         email,
@@ -95,6 +97,8 @@ export class MockStudentSyncProvider implements StudentSyncProvider {
 
     return Promise.resolve({
       cardNumber,
+      institutionId: null,
+      franchiseId: null,
       holderType: ExternalHolderType.STUDENT,
       fullName: `Test Student ${cardNumber}`,
       email,

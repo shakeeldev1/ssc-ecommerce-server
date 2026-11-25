@@ -13,6 +13,8 @@ import { Configuration } from '@/config/configuration';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { findUnpurchasableVariantIds } from '@/modules/catalog/utils/purchasability.util';
 import { CommissionService } from '@/modules/commission/commission.service';
+import { CommissionLedgerService } from '@/modules/commission-engine/services/commission-ledger.service';
+import { CommissionOutboxService } from '@/modules/commission-engine/services/commission-outbox.service';
 import { CommissionChannel } from '@/modules/commission/enums/commission-channel.enum';
 import { InventoryService } from '@/modules/inventory/inventory.service';
 import { ShippingAddressDto } from '@/modules/orders/dto/shipping-address.dto';
@@ -48,6 +50,8 @@ export class WholesaleOrdersService {
     private readonly cartService: WholesaleCartService,
     private readonly inventoryService: InventoryService,
     private readonly commissionService: CommissionService,
+    private readonly commissionLedger: CommissionLedgerService,
+    private readonly commissionOutbox: CommissionOutboxService,
     private readonly taxService: TaxService,
     private readonly configService: ConfigService<Configuration, true>,
     private readonly dataSource: DataSource,
@@ -370,6 +374,10 @@ export class WholesaleOrdersService {
     await this.dataSource.transaction((em) =>
       this.applyStatusChange(em, orderId, nextStatus, actorUserId, note, restock),
     );
+    if (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) {
+      // Reversal events are sent only after the commit. Best effort: a failure stays pending.
+      await this.commissionOutbox.dispatchAfterCommit();
+    }
     return this.findOrFail(orderId);
   }
 
@@ -429,6 +437,7 @@ export class WholesaleOrdersService {
 
     if (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) {
       await this.commissionService.reverseForOrder(order.id, em);
+      await this.commissionLedger.reverseForOrder(em, order.id);
     }
 
     const orders = em.getRepository(WholesaleOrder);

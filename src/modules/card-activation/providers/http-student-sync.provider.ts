@@ -30,6 +30,8 @@ interface ExternalVerifyResponse {
 interface ExternalProfileResponse {
   cardNumber: string;
   holderId?: string | null;
+  institutionId?: string | null;
+  franchiseId?: string | null;
   province?: string | null;
   district?: string | null;
   holderType: 'student' | 'individual' | 'employee';
@@ -210,6 +212,8 @@ export class HttpStudentSyncProvider implements StudentSyncProvider {
         expiresAt: body.expiresAt ?? null,
         issuerExpired: body.cardStatus === 'expired',
         holderId: body.holderId ?? null,
+        institutionId: body.institutionId ?? null,
+        franchiseId: body.franchiseId ?? null,
         province: body.province ?? null,
         district: body.district ?? null,
         institutionLogoUrl: iSShool ? (body.institutionLogoUrl ?? null) : null,

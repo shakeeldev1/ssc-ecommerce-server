@@ -1,3 +1,4 @@
+import { roundMoney } from '@/common/money/round-money';
 import {
   BadRequestException,
   ConflictException,
@@ -12,6 +13,7 @@ import { DataSource, IsNull, Repository } from 'typeorm';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { CancelPartnerSaleDto } from '@/modules/partners/dto/cancel-partner-sale.dto';
 import { PartnerMemberRole } from '@/modules/partners/enums/partner-member-role.enum';
+import { SaleAttributionService } from '@/modules/sale-attribution/sale-attribution.service';
 import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
 import {
   ConfirmPartnerRedemptionDto,
@@ -39,8 +41,11 @@ import {
   selectBestOffer,
   type OfferCandidate,
 } from '@/modules/partners/utils/offer-selection.util';
-import { computeSaleAmounts } from '@/modules/partners/utils/sale-calculation.util';
 import { toPartnerTransactionView } from '@/modules/partners/utils/partner-views.util';
+import { CommissionAgreementsService } from '@/modules/commission-engine/services/commission-agreements.service';
+import { CommissionLedgerService } from '@/modules/commission-engine/services/commission-ledger.service';
+import { CommissionOutboxService } from '@/modules/commission-engine/services/commission-outbox.service';
+import { commissionTotalOf } from '@/modules/commission-engine/utils/calculate-commission';
 
 const DEFAULT_COOLDOWN_MINUTES = 30;
 
@@ -75,6 +80,10 @@ export class PartnerRedemptionsService {
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService,
     private readonly auditLogService: AuditLogService,
+    private readonly saleAttributionService: SaleAttributionService,
+    private readonly commissionAgreements: CommissionAgreementsService,
+    private readonly commissionLedger: CommissionLedgerService,
+    private readonly commissionOutbox: CommissionOutboxService,
   ) {}
 
   async quote(userId: string, dto: PartnerRedemptionDto): Promise<RedemptionQuoteView> {
@@ -135,11 +144,15 @@ export class PartnerRedemptionsService {
         }
 
         const bill = dto.billAmount;
-        const amounts = computeSaleAmounts({
-          billAmount: bill,
-          discountPercent: 0,
-          maxDiscountAmount: null,
-          commissionPercent: plan.partner.commissionPercent,
+        // Commission is priced from the partner's current agreement on the full bill (Q1).
+        const agreement = await this.commissionAgreements.ensureCurrentForPartner(
+          em,
+          plan.partner.id,
+          plan.partner.commissionPercent,
+        );
+        const commissionAmount = commissionTotalOf(bill, {
+          type: agreement.totalType,
+          value: agreement.totalValue,
         });
         const offer = plan.offer;
         const saved = await em.getRepository(PartnerTransaction).save(
@@ -164,10 +177,19 @@ export class PartnerRedemptionsService {
                 : null,
             discountAmount: plan.discountAmount,
             netAmount: roundMoney(bill - plan.discountAmount),
-            commissionPercentSnapshot: plan.partner.commissionPercent,
-            commissionAmount: amounts.commissionAmount,
+            commissionPercentSnapshot:
+              agreement.totalType === 'percent' ? agreement.totalValue : 0,
+            commissionAmount,
+            commissionAgreementId: agreement.id,
+            commissionAgreementVersion: agreement.version,
             settlementId: null,
           }),
+        );
+        // Ledger lines go in the same transaction as the sale (commission design, section 7).
+        await this.commissionLedger.recordPartnerSale(
+          em,
+          { id: saved.id, partnerId: plan.partner.id, billAmount: bill },
+          agreement,
         );
         return saved.id;
       })
@@ -182,7 +204,16 @@ export class PartnerRedemptionsService {
         throw error;
       });
 
-    return this.view(savedId);
+    const sale = await this.view(savedId);
+    // Attribution never blocks a sale: failures are stored as pending and retried later.
+    await this.saleAttributionService.attributeSale(
+      'partner_transaction',
+      savedId,
+      sale.cardNumber,
+    );
+    // Sends the school and franchise commission events this sale queued (design 16.2). Best effort.
+    await this.commissionOutbox.dispatchAfterCommit();
+    return sale;
   }
 
   /** Partner admin: cancel one of the business's sales, with a reason. */
@@ -218,41 +249,52 @@ export class PartnerRedemptionsService {
     partnerId: string | null,
   ): Promise<PartnerTransactionView> {
     const scope = partnerId ? { partnerId } : {};
-    const result = await this.transactionsRepository.update(
-      {
-        id: transactionId,
-        ...scope,
-        status: PartnerTransactionStatus.COMPLETED,
-        settlementId: IsNull(),
-      },
-      {
-        status: PartnerTransactionStatus.CANCELLED,
-        cancelledAt: new Date(),
-        cancelledByUserId: actorUserId,
-        cancelReason: reason.trim(),
-      },
-    );
-
-    if (!result.affected) {
-      const current = await this.transactionsRepository.findOne({
-        where: { id: transactionId, ...scope },
-      });
-      if (!current) throw new NotFoundException('Transaction not found');
-      if (current.status === PartnerTransactionStatus.CANCELLED) {
-        throw new ConflictException('This sale is already cancelled.');
-      }
-      throw new UnprocessableEntityException(
-        'This sale is already in a settlement and cannot be cancelled. Contact the finance team.',
+    // One transaction: the status change, the commission reversal and the audit entry commit together,
+    // or none of them do. A failed reversal therefore cannot leave a cancelled sale with live commission.
+    await this.dataSource.transaction(async (em) => {
+      const repository = em.getRepository(PartnerTransaction);
+      const result = await repository.update(
+        {
+          id: transactionId,
+          ...scope,
+          status: PartnerTransactionStatus.COMPLETED,
+          settlementId: IsNull(),
+        },
+        {
+          status: PartnerTransactionStatus.CANCELLED,
+          cancelledAt: new Date(),
+          cancelledByUserId: actorUserId,
+          cancelReason: reason.trim(),
+        },
       );
-    }
 
-    await this.auditLogService.record({
-      actorUserId,
-      action: 'partner.sale_cancelled',
-      entityName: 'PartnerTransaction',
-      entityId: transactionId,
-      newValue: { reason: reason.trim() },
+      if (!result.affected) {
+        const current = await repository.findOne({ where: { id: transactionId, ...scope } });
+        if (!current) throw new NotFoundException('Transaction not found');
+        if (current.status === PartnerTransactionStatus.CANCELLED) {
+          throw new ConflictException('This sale is already cancelled.');
+        }
+        throw new UnprocessableEntityException(
+          'This sale is already in a settlement and cannot be cancelled. Contact the finance team.',
+        );
+      }
+
+      // Open commission lines for this sale are reversed (commission design, section 7).
+      await this.commissionLedger.reverseForPartnerSale(transactionId, em);
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          action: 'partner.sale_cancelled',
+          entityName: 'PartnerTransaction',
+          entityId: transactionId,
+          newValue: { reason: reason.trim() },
+        },
+        em,
+      );
     });
+
+    // Reversal events are sent only after the commit. Best effort: a failure stays pending for retry.
+    await this.commissionOutbox.dispatchAfterCommit();
     return this.view(transactionId);
   }
 
@@ -427,7 +469,6 @@ const discountPercentOf = (offer: PartnerOffer | null, discount: number, bill: n
   return bill > 0 ? roundMoney((discount / bill) * 100) : 0;
 };
 
-const roundMoney = (value: number): number => Math.round(value * 100) / 100;
 
 const cooldownMessage = (minutes: number): string =>
   `This card was already used at this partner recently. You can record another sale in ${minutes} minute${minutes === 1 ? '' : 's'}.`;

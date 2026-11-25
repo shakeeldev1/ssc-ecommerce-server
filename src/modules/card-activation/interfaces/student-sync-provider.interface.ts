@@ -6,6 +6,10 @@ export interface ExternalCardProfile {
   cardNumber: string;
   /** The holder's stable ID in the card system. Survives reissues. Optional for older issuers. */
   holderId?: string | null;
+  /** The holder's school (institution) in the card system. Null for individuals and older issuers. */
+  institutionId?: string | null;
+  /** The holder's franchise (district) in the card system. Null when not linked. */
+  franchiseId?: string | null;
   /** Administrative area of the holder, used for targeting offers. */
   province?: string | null;
   district?: string | null;

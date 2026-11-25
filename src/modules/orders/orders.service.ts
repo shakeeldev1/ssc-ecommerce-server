@@ -23,6 +23,11 @@ import { CardDiscountsService } from '@/modules/card-discounts/card-discounts.se
 import { CardDiscountType } from '@/modules/card-discounts/enums/card-discount-type.enum';
 import { CartService } from '@/modules/cart/cart.service';
 import { CommissionService } from '@/modules/commission/commission.service';
+import { CommissionAgreementsService } from '@/modules/commission-engine/services/commission-agreements.service';
+import { CommissionLedgerService } from '@/modules/commission-engine/services/commission-ledger.service';
+import { CommissionOutboxService } from '@/modules/commission-engine/services/commission-outbox.service';
+import { VendorCommissionService } from '@/modules/commission-engine/services/vendor-commission.service';
+import { vendorCardDiscountFor, vendorPayableFor } from '@/modules/orders/utils/vendor-line-pricing';
 import { CommissionChannel } from '@/modules/commission/enums/commission-channel.enum';
 import { CouponsService } from '@/modules/coupons/coupons.service';
 import { CheckoutDto } from '@/modules/orders/dto/checkout.dto';
@@ -69,6 +74,7 @@ import {
   toVendorLine,
   vendorLinesOf,
 } from '@/modules/orders/utils/vendor-order-view.util';
+import { SaleAttributionService } from '@/modules/sale-attribution/sale-attribution.service';
 import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
 import { StudentProfile } from '@/modules/students/entities/student-profile.entity';
 import { ExternalHolderType } from '@/modules/students/enums/external-holder-type.enum';
@@ -115,10 +121,15 @@ export class OrdersService {
     private readonly cardDiscountsService: CardDiscountsService,
     private readonly commissionService: CommissionService,
     private readonly taxService: TaxService,
+    private readonly saleAttributionService: SaleAttributionService,
     private readonly notificationsService: NotificationsService,
     private readonly configService: ConfigService<Configuration, true>,
     private readonly dataSource: DataSource,
     private readonly auditLogService: AuditLogService,
+    private readonly commissionAgreements: CommissionAgreementsService,
+    private readonly commissionLedger: CommissionLedgerService,
+    private readonly commissionOutbox: CommissionOutboxService,
+    private readonly vendorCommission: VendorCommissionService,
   ) {}
 
   private isPaymentStubAllowed(): boolean {
@@ -171,6 +182,14 @@ export class OrdersService {
       throw error;
     }
 
+    // Only orders paid with a card have a holder to attribute. Attribution never blocks an order.
+    if (order.smartCardNumber) {
+      await this.saleAttributionService.attributeSale('order', order.id, order.smartCardNumber);
+    }
+
+    // Sends the commission events this checkout queued (design 16.2). Best effort: pending events are retried.
+    await this.commissionOutbox.dispatchAfterCommit();
+
     await this.notificationsService.orderConfirmation(
       order.shippingAddress.phone,
       order.orderNumber,
@@ -206,29 +225,54 @@ export class OrdersService {
 
     // Automatic Smart Card discount (admin-set rate per holder type:
     // school-linked student vs individual) on card-discount-eligible lines.
+    // Vendor-funded card discounts (design 16.1): only when the buyer has an active card.
+    const holder = await this.cardDiscountsService.resolveActiveHolder(userId);
+    const vendorCardDiscountByItem = new Map<string, number>();
+    for (const item of cart.items) {
+      const product = item.productVariant.product;
+      vendorCardDiscountByItem.set(
+        item.id,
+        vendorCardDiscountFor({
+          listedAmount: roundMoney(item.productVariant.price * item.quantity),
+          vendorId: product?.vendorId ?? null,
+          cardDiscountPercent: product?.vendorCardDiscountPercent ?? null,
+          cardHolderPresent: holder !== null,
+        }),
+      );
+    }
+    const vendorCardDiscountAmount = roundMoney(
+      [...vendorCardDiscountByItem.values()].reduce((sum, value) => sum + value, 0),
+    );
+
     const cardDiscount = await this.cardDiscountsService.computeForUser(
       userId,
       cart.items.map((item) => ({
         unitPrice: item.productVariant.price,
         quantity: item.quantity,
-        isEligible: item.productVariant.product?.isStudentDiscountEligible ?? false,
+        // Vendor products never get the platform card discount (section 16.1).
+        isEligible:
+          (item.productVariant.product?.isStudentDiscountEligible ?? false) &&
+          !item.productVariant.product?.vendorId,
         categoryId: item.productVariant.product?.categoryId ?? null,
       })),
     );
     const cardDiscountAmount = cardDiscount.discountAmount;
     const isStudent = await this.cardDiscountsService.isVerifiedSchoolStudent(userId);
 
-    // Fetch card metadata (number, expiry, holder name) if card discount applied.
+    // Fetch card metadata (number, expiry, holder name) when a card discount applied.
     let smartCardNumber: string | null = null;
     let cardExpiresAt: Date | null = null;
     let cardHolderName: string | null = null;
+    const cardUsed = cardDiscountAmount > 0 || vendorCardDiscountAmount > 0;
+    const cardHolderNumber = cardDiscount.eligibility?.cardNumber ?? holder?.cardNumber ?? null;
+    const cardHolderType = cardDiscount.eligibility?.holderType ?? holder?.holderType ?? null;
 
-    if (cardDiscountAmount > 0 && cardDiscount.eligibility) {
-      smartCardNumber = cardDiscount.eligibility.cardNumber;
+    if (cardUsed && cardHolderNumber) {
+      smartCardNumber = cardHolderNumber;
 
       // Get card expiry and holder info.
       const smartCard = await this.smartCardsRepository.findOne({
-        where: { cardNumber: cardDiscount.eligibility.cardNumber },
+        where: { cardNumber: cardHolderNumber },
         relations: { studentProfile: true },
       });
 
@@ -236,10 +280,7 @@ export class OrdersService {
         cardExpiresAt = smartCard.expiresAt;
 
         // Card holder name: institution for students, user name for individuals.
-        if (
-          cardDiscount.eligibility.holderType === ExternalHolderType.STUDENT &&
-          smartCard.studentProfile
-        ) {
+        if (cardHolderType === ExternalHolderType.STUDENT && smartCard.studentProfile) {
           cardHolderName =
             smartCard.studentProfile.externalInstitutionName ||
             smartCard.studentProfile.institution?.name ||
@@ -257,8 +298,8 @@ export class OrdersService {
       const evaluation = await this.couponsService.evaluate(
         dto.couponCode,
         userId,
-        // Coupons apply to what's left after the card discount.
-        Math.max(0, cart.subtotal - cardDiscountAmount),
+        // Coupons apply to what's left after the card discounts (platform and vendor-funded).
+        Math.max(0, cart.subtotal - cardDiscountAmount - vendorCardDiscountAmount),
         isStudent,
       );
       discountAmount = evaluation.discountAmount;
@@ -268,7 +309,7 @@ export class OrdersService {
     const shippingAmount = 0;
     // Rounded to money scale: float sums of line prices would otherwise leak into the in-memory total used for notifications.
     const taxableAmount = roundMoney(
-      Math.max(0, cart.subtotal - cardDiscountAmount - discountAmount),
+      Math.max(0, cart.subtotal - cardDiscountAmount - vendorCardDiscountAmount - discountAmount),
     );
     const taxBreakdown = this.taxService.computeTax(taxableAmount);
     const taxAmount = taxBreakdown.totalTax;
@@ -312,14 +353,14 @@ export class OrdersService {
         subtotal: cart.subtotal,
         discountAmount,
         cardDiscountAmount,
+        vendorCardDiscountAmount,
         // A single percentage offer is shown as its percentage on the order; otherwise there is no single rate.
         cardDiscountPercent:
           cardDiscount.appliedOffers.length === 1 &&
           cardDiscount.appliedOffers[0].discountType === CardDiscountType.PERCENT
             ? cardDiscount.appliedOffers[0].value
             : null,
-        cardHolderType:
-          cardDiscountAmount > 0 ? (cardDiscount.eligibility?.holderType ?? null) : null,
+        cardHolderType: cardUsed ? (cardHolderType ?? null) : null,
         appliedOffers: cardDiscount.appliedOffers.length ? cardDiscount.appliedOffers : null,
         smartCardNumber,
         cardExpiresAt,
@@ -337,7 +378,7 @@ export class OrdersService {
     await this.cardDiscountsService.recordUsages(em, order.id, userId, cardDiscount.appliedOffers);
 
     const orderItems = em.getRepository(OrderItem);
-    await orderItems.save(
+    const savedItems = await orderItems.save(
       cart.items.map((item) =>
         orderItems.create({
           orderId: order.id,
@@ -350,6 +391,8 @@ export class OrdersService {
           unitPrice: item.productVariant.price,
           quantity: item.quantity,
           lineTotal: roundMoney(item.productVariant.price * item.quantity),
+          listedAmount: roundMoney(item.productVariant.price * item.quantity),
+          vendorCardDiscountAmount: vendorCardDiscountByItem.get(item.id) ?? 0,
         }),
       ),
     );
@@ -369,18 +412,39 @@ export class OrdersService {
 
     await this.cartService.clear(userId, em);
 
-    await this.commissionService.computeForOrder(
-      {
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        buyerUserId: userId,
-        // Commission is computed on the pre-tax goods value, never on the tax.
-        totalAmount: taxableAmount,
-        channel: CommissionChannel.RETAIL,
-        campaignCode: order.campaignCode,
-      },
-      em,
-    );
+    // Commission per vendor line (design 16.1): the base is each line's listed price, and the
+    // vendor receives listed - vendor card discount - commission. Platform-owned lines carry none.
+    for (const saved of savedItems) {
+      if (!saved.vendorId || saved.listedAmount === null) continue;
+      const agreement = await this.commissionAgreements.findCurrent('vendor', saved.vendorId, em);
+      let commission = 0;
+      if (agreement) {
+        const allocation = await this.commissionLedger.recordOrderItem(
+          em,
+          {
+            id: saved.id,
+            orderId: order.id,
+            vendorId: saved.vendorId,
+            listedAmount: saved.listedAmount,
+          },
+          agreement,
+        );
+        commission = roundMoney(allocation.lines.reduce((sum, line) => sum + line.amount, 0));
+      }
+      await orderItems.update(
+        { id: saved.id },
+        {
+          commissionAmount: commission,
+          commissionAgreementId: agreement?.id ?? null,
+          commissionAgreementVersion: agreement?.version ?? null,
+          vendorPayableAmount: vendorPayableFor(
+            saved.listedAmount,
+            saved.vendorCardDiscountAmount,
+            commission,
+          ),
+        },
+      );
+    }
 
     return order;
   }
@@ -1022,6 +1086,11 @@ export class OrdersService {
       this.applyStatusChange(em, orderId, nextStatus, actorUserId, note, restock, enforceLineRules),
     );
 
+    // Cancel and return queue reversal events; send them now that the change has committed.
+    if (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) {
+      await this.commissionOutbox.dispatchAfterCommit();
+    }
+
     // Notifications go out only after the change has committed.
     const recipient = order.shippingAddress.phone;
     if (nextStatus === OrderStatus.SHIPPED) {
@@ -1097,6 +1166,9 @@ export class OrdersService {
 
     if (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) {
       await this.commissionService.reverseForOrder(order.id, em);
+      // Vendor commission lines and vendor payables (design section 7 and Phase 5). Same transaction.
+      await this.commissionLedger.reverseForOrder(em, order.id);
+      await this.vendorCommission.reverseItemsForOrder(em, order.id);
     }
 
     const orders = em.getRepository(Order);

@@ -1,5 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsObject, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 export class CreateProductDto {
   @ApiProperty({ example: 'Classic Cotton T-Shirt' })
@@ -25,6 +35,14 @@ export class CreateProductDto {
   @IsOptional()
   @IsBoolean()
   isStudentDiscountEligible?: boolean;
+
+  /** Card-holder discount the vendor funds on this product, 0 to 100 (commission design, section 16.1). */
+  @ApiPropertyOptional({ example: 15, description: 'Card-holder discount the vendor funds (0 to 100)' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  vendorCardDiscountPercent?: number | null;
 
   @ApiPropertyOptional({ example: { Material: 'Cotton', Weight: '200g' } })
   @IsOptional()

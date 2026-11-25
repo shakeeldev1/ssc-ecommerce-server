@@ -93,6 +93,8 @@ export interface Configuration {
   externalStudentSystem: ExternalStudentSystemConfig;
   /** Shared secret that signs card status events pushed by the card system. */
   externalEvents: { secret: string };
+  /** Shared secret that signs commission events sent to the card system and paid notices received from it. */
+  commissionEvents: { secret: string };
   commission: CommissionConfig;
   tax: TaxConfig;
 }
@@ -148,6 +150,9 @@ export default (): Configuration => ({
   },
   externalEvents: {
     secret: process.env.EXTERNAL_EVENTS_SECRET ?? '',
+  },
+  commissionEvents: {
+    secret: process.env.COMMISSION_EVENTS_SECRET ?? '',
   },
   email: {
     provider: process.env.EMAIL_PROVIDER === 'resend' ? 'resend' : 'console',

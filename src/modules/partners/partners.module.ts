@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
 import { CardActivationModule } from '@/modules/card-activation/card-activation.module';
+import { SaleAttributionModule } from '@/modules/sale-attribution/sale-attribution.module';
 import { MediaModule } from '@/modules/media/media.module';
 import { OtpModule } from '@/modules/otp/otp.module';
 import { SmartCard } from '@/modules/smart-cards/entities/smart-card.entity';
@@ -33,6 +34,8 @@ import { PartnerLedgerService } from '@/modules/partners/services/partner-ledger
 import { PartnerSalesService } from '@/modules/partners/services/partner-sales.service';
 import { PartnerSettlementsService } from '@/modules/partners/services/partner-settlements.service';
 import { PartnerTeamService } from '@/modules/partners/services/partner-team.service';
+import { PartnerCommissionController } from '@/modules/partners/partner-commission.controller';
+import { CommissionEngineModule } from '@/modules/commission-engine/commission-engine.module';
 import { PartnersService } from '@/modules/partners/services/partners.service';
 
 @Module({
@@ -51,12 +54,15 @@ import { PartnersService } from '@/modules/partners/services/partners.service';
     MediaModule,
     AuditLogModule,
     CardActivationModule,
+    SaleAttributionModule,
+    CommissionEngineModule,
   ],
   controllers: [
     PartnersPublicController,
     AdminPartnersController,
     AdminSettlementsController,
     PartnerController,
+    PartnerCommissionController,
     PartnerCustomerController,
     PartnerOffersController,
     AdminPartnerOffersController,

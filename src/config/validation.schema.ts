@@ -68,6 +68,8 @@ export const validationSchema = Joi.object({
   EXTERNAL_STUDENT_SYSTEM_API_KEY: Joi.string().allow('').default(''),
   // Shared secret for signed card status events from the card system (at least 16 characters when set).
   EXTERNAL_EVENTS_SECRET: Joi.string().min(16).allow('').default(''),
+  // Shared secret for commission events (SSC to card system) and paid notices (card system to SSC).
+  COMMISSION_EVENTS_SECRET: Joi.string().min(16).allow('').default(''),
 
   // How long a normally-earned commission is held before release (Phase 7's
   // return-window requirement). e2e tests set this to 0 for determinism.

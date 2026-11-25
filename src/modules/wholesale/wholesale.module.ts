@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { Product } from '@/modules/catalog/entities/product.entity';
 import { CommissionModule } from '@/modules/commission/commission.module';
+import { CommissionEngineModule } from '@/modules/commission-engine/commission-engine.module';
 import { InventoryModule } from '@/modules/inventory/inventory.module';
 import { PricingModule } from '@/modules/pricing/pricing.module';
 import { TaxModule } from '@/modules/tax/tax.module';
@@ -38,6 +39,7 @@ import { WholesaleQuotesService } from '@/modules/wholesale/wholesale-quotes.ser
     PricingModule,
     VendorsModule,
     CommissionModule,
+    CommissionEngineModule,
     TaxModule,
   ],
   controllers: [

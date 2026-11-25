@@ -46,7 +46,9 @@ import {
   PartnerSelfView,
 } from '@/modules/partners/interfaces/partner-views.interface';
 import { PartnerLedgerService } from '@/modules/partners/services/partner-ledger.service';
+import { CommissionAgreementsService } from '@/modules/commission-engine/services/commission-agreements.service';
 import { findGeoAddressError } from '@/modules/partners/utils/partner-address.util';
+import { canVersionAsPercent } from '@/modules/partners/utils/legacy-commission-terms.util';
 import {
   maskCnic,
   toMemberView,
@@ -90,6 +92,7 @@ export class PartnersService {
     private readonly auditLogService: AuditLogService,
     private readonly ledgerService: PartnerLedgerService,
     private readonly dataSource: DataSource,
+    private readonly commissionAgreements: CommissionAgreementsService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -446,6 +449,31 @@ export class PartnersService {
     const keys = Object.keys(patch);
     if (keys.length === 0) {
       throw new BadRequestException('Send at least one term to change');
+    }
+
+    // A commission change is a new agreement version (commission design, section 5.1).
+    // Existing shares are kept; the new version is validated before the partner row changes.
+    if (patch.commissionPercent !== undefined) {
+      const current = await this.commissionAgreements.findCurrent('partner', id);
+      // A fixed-amount agreement is managed in the agreement panel. This legacy percent field must not
+      // turn it into a percentage, so only a percent (or missing) agreement gets a new version.
+      if (canVersionAsPercent(current)) {
+        await this.commissionAgreements.createVersion(
+          {
+            subjectType: 'partner',
+            subjectId: id,
+            totalType: 'percent',
+            totalValue: patch.commissionPercent,
+            reason: 'Commission changed from partner terms',
+            splits: (current?.splits ?? []).map((split) => ({
+              beneficiaryType: split.beneficiaryType,
+              valueType: split.valueType,
+              value: split.value,
+            })),
+          },
+          actorUserId,
+        );
+      }
     }
 
     await this.partnersRepository.update(id, patch);

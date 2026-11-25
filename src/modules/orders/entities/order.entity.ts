@@ -90,6 +90,17 @@ export class Order {
   })
   cardDiscountAmount: number;
 
+  /** Card-holder discounts the vendors funded on this order (section 16.1). */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'vendor_card_discount_amount',
+    default: 0,
+    transformer: decimalTransformer,
+  })
+  vendorCardDiscountAmount: number;
+
   @Column({
     type: 'numeric',
     precision: 5,

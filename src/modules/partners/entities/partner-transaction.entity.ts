@@ -155,6 +155,13 @@ export class PartnerTransaction {
   })
   commissionAmount: number;
 
+  /** The agreement and version this sale was priced under (commission design, section 5.1). */
+  @Column({ type: 'uuid', name: 'commission_agreement_id', nullable: true })
+  commissionAgreementId: string | null;
+
+  @Column({ type: 'int', name: 'commission_agreement_version', nullable: true })
+  commissionAgreementVersion: number | null;
+
   /** Null while the commission is unsettled. Set when it is folded into a settlement. */
   @Column({ type: 'uuid', name: 'settlement_id', nullable: true })
   settlementId: string | null;

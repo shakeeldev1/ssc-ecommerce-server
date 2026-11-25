@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { CommissionModule } from '@/modules/commission/commission.module';
+import { CommissionEngineModule } from '@/modules/commission-engine/commission-engine.module';
 import { InventoryModule } from '@/modules/inventory/inventory.module';
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
 import { OrdersModule } from '@/modules/orders/orders.module';
@@ -26,6 +27,7 @@ import { WholesaleModule } from '@/modules/wholesale/wholesale.module';
     WholesaleModule,
     InventoryModule,
     CommissionModule,
+    CommissionEngineModule,
     AuditLogModule,
   ],
   controllers: [ReturnsController],

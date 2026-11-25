@@ -85,6 +85,63 @@ export class OrderItem {
   })
   lineTotal: number;
 
+  /** Listed price of the line (unit price x quantity) before any discount: the commission base. */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'listed_amount',
+    nullable: true,
+    transformer: decimalTransformer,
+  })
+  listedAmount: number | null;
+
+  /** Card-holder discount the vendor funded on this line (section 16.1). */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'vendor_card_discount_amount',
+    default: 0,
+    transformer: decimalTransformer,
+  })
+  vendorCardDiscountAmount: number;
+
+  /** Total commission on this line (all shares together). */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'commission_amount',
+    default: 0,
+    transformer: decimalTransformer,
+  })
+  commissionAmount: number;
+
+  /** What the vendor receives for this line: listed - vendor card discount - commission. */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'vendor_payable_amount',
+    nullable: true,
+    transformer: decimalTransformer,
+  })
+  vendorPayableAmount: number | null;
+
+  @Column({ type: 'uuid', name: 'commission_agreement_id', nullable: true })
+  commissionAgreementId: string | null;
+
+  @Column({ type: 'int', name: 'commission_agreement_version', nullable: true })
+  commissionAgreementVersion: number | null;
+
+  /** Where this line's vendor payable is: unpaid, requested in a payout, paid, or reversed (cancelled or returned). */
+  @Column({ type: 'varchar', length: 16, name: 'payout_status', default: 'unpaid' })
+  payoutStatus: 'unpaid' | 'requested' | 'paid' | 'reversed';
+
+  @Column({ type: 'uuid', name: 'payout_request_id', nullable: true })
+  payoutRequestId: string | null;
+
   /** The owning vendor's fulfillment progress for this line (pending → packed → shipped). */
   @Column({
     type: 'enum',

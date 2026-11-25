@@ -65,6 +65,23 @@ export class Product {
   @Column({ type: 'boolean', name: 'is_student_discount_eligible', default: false })
   isStudentDiscountEligible: boolean;
 
+  /**
+   * Card-holder discount the vendor funds on this product (0 to 100), or null for none.
+   * Applies only to vendor products, only when a card is used (commission design, section 16.1).
+   */
+  @Column({
+    type: 'numeric',
+    precision: 5,
+    scale: 2,
+    name: 'vendor_card_discount_percent',
+    nullable: true,
+    transformer: {
+      to: (value?: number | null) => value,
+      from: (value?: string | null) => (value === null || value === undefined ? null : parseFloat(value)),
+    },
+  })
+  vendorCardDiscountPercent: number | null;
+
   @Column({ type: 'boolean', name: 'is_active', default: true })
   isActive: boolean;
 

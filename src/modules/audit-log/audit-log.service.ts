@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository } from 'typeorm';
+import { EntityManager, FindOptionsWhere, Repository } from 'typeorm';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { ListAuditLogsQueryDto } from '@/modules/audit-log/dto/list-audit-logs-query.dto';
 import { AuditLog } from '@/modules/audit-log/entities/audit-log.entity';
@@ -22,7 +22,8 @@ export class AuditLogService {
     private readonly auditLogRepository: Repository<AuditLog>,
   ) {}
 
-  async record(input: RecordAuditLogInput): Promise<void> {
+  /** Pass `manager` to write the entry inside the caller's transaction. */
+  async record(input: RecordAuditLogInput, manager?: EntityManager): Promise<void> {
     const entry = this.auditLogRepository.create({
       actorUserId: input.actorUserId,
       action: input.action,
@@ -32,7 +33,8 @@ export class AuditLogService {
       newValue: input.newValue ?? null,
       ipAddress: input.ipAddress ?? null,
     });
-    await this.auditLogRepository.save(entry);
+    const repository = manager ? manager.getRepository(AuditLog) : this.auditLogRepository;
+    await repository.save(entry);
   }
 
   async list(query: ListAuditLogsQueryDto): Promise<PaginatedResult<AuditLog>> {

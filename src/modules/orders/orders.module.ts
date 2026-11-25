@@ -3,6 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { CardDiscountsModule } from '@/modules/card-discounts/card-discounts.module';
 import { CartModule } from '@/modules/cart/cart.module';
 import { CommissionModule } from '@/modules/commission/commission.module';
+import { CommissionEngineModule } from '@/modules/commission-engine/commission-engine.module';
+import { SaleAttributionModule } from '@/modules/sale-attribution/sale-attribution.module';
 import { CouponsModule } from '@/modules/coupons/coupons.module';
 import { InventoryModule } from '@/modules/inventory/inventory.module';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
@@ -37,6 +39,8 @@ import { VendorsModule } from '@/modules/vendors/vendors.module';
     CouponsModule,
     InventoryModule,
     CommissionModule,
+    CommissionEngineModule,
+    SaleAttributionModule,
     TaxModule,
     NotificationsModule,
     VendorsModule,

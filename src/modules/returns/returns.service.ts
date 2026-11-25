@@ -10,6 +10,8 @@ import { ProductVariant } from '@/modules/catalog/entities/product-variant.entit
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { CommissionChannel } from '@/modules/commission/enums/commission-channel.enum';
 import { CommissionService } from '@/modules/commission/commission.service';
+import { CommissionLedgerService } from '@/modules/commission-engine/services/commission-ledger.service';
+import { CommissionOutboxService } from '@/modules/commission-engine/services/commission-outbox.service';
 import { InventoryService } from '@/modules/inventory/inventory.service';
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
 import { OrderStatus } from '@/modules/orders/enums/order-status.enum';
@@ -41,6 +43,8 @@ export class ReturnsService {
     private readonly wholesaleOrdersService: WholesaleOrdersService,
     private readonly inventoryService: InventoryService,
     private readonly commissionService: CommissionService,
+    private readonly commissionLedger: CommissionLedgerService,
+    private readonly commissionOutbox: CommissionOutboxService,
     private readonly dataSource: DataSource,
     private readonly auditLogService: AuditLogService,
   ) {}
@@ -259,7 +263,10 @@ export class ReturnsService {
       await this.inventoryService.consumeReservation(reservation.id, em);
 
       await this.commissionService.reverseForOrder(request.orderId, em);
+      await this.commissionLedger.reverseForOrder(em, request.orderId);
     });
+    // Reversal events are sent only after the commit. Best effort: a failure stays pending.
+    await this.commissionOutbox.dispatchAfterCommit();
   }
 
   private async recordRefundIfPaid(

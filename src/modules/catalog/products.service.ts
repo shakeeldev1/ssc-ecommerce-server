@@ -1,4 +1,5 @@
 import { hasPermission, isStoreManager } from '@/modules/auth/access/permissions';
+import { CommissionAgreementsService } from '@/modules/commission-engine/services/commission-agreements.service';
 import { canEditDirectly } from '@/modules/catalog/utils/product-change-request.util';
 import { Permission } from '@/modules/team/enums/permission.enum';
 import {
@@ -79,10 +80,14 @@ export class ProductsService {
     private readonly reviewsService: ReviewsService,
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService<Configuration, true>,
+    private readonly commissionAgreements: CommissionAgreementsService,
   ) {}
 
   async create(dto: CreateProductDto, actor: AuthenticatedUser): Promise<Product> {
     const vendorId = await this.resolveOwnVendorId(actor);
+    if (vendorId && dto.vendorCardDiscountPercent != null) {
+      await this.commissionAgreements.assertCardDiscountFits(vendorId, dto.vendorCardDiscountPercent);
+    }
     // Admin/platform products go live immediately; vendor products await approval.
     const approvalStatus = isStoreManager(actor)
       ? ProductApprovalStatus.APPROVED
@@ -95,6 +100,7 @@ export class ProductsService {
       brandId: dto.brandId ?? null,
       vendorId,
       isStudentDiscountEligible: dto.isStudentDiscountEligible ?? false,
+      vendorCardDiscountPercent: dto.vendorCardDiscountPercent ?? null,
       specifications: dto.specifications ?? null,
       slug: await this.generateUniqueSlug(dto.name),
       approvalStatus,
@@ -107,6 +113,12 @@ export class ProductsService {
     const product = await this.findOrFail(id);
     await this.assertCanManage(product, actor);
     this.assertDirectEditAllowed(product, actor);
+    if (product.vendorId && dto.vendorCardDiscountPercent != null) {
+      await this.commissionAgreements.assertCardDiscountFits(
+        product.vendorId,
+        dto.vendorCardDiscountPercent,
+      );
+    }
 
     await this.dataSource.transaction(async (em) => {
       await em.getRepository(Product).update(id, {
@@ -115,6 +127,7 @@ export class ProductsService {
         categoryId: dto.categoryId,
         brandId: dto.brandId,
         isStudentDiscountEligible: dto.isStudentDiscountEligible,
+        vendorCardDiscountPercent: dto.vendorCardDiscountPercent,
         specifications: dto.specifications,
         isActive: dto.isActive,
       });

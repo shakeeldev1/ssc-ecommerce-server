@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
+import { CommissionEngineModule } from '@/modules/commission-engine/commission-engine.module';
 import { InventoryModule } from '@/modules/inventory/inventory.module';
 import { MediaModule } from '@/modules/media/media.module';
 import { ReviewsModule } from '@/modules/reviews/reviews.module';
@@ -37,6 +38,7 @@ import { ProductsService } from '@/modules/catalog/products.service';
     ReviewsModule,
     VendorsModule,
     AuditLogModule,
+    CommissionEngineModule,
   ],
   controllers: [
     BrandsController,
