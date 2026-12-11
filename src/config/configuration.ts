@@ -74,11 +74,16 @@ export interface PaymentsConfig {
 }
 
 export interface EmailConfig {
-  /** `console` only logs codes (development); `resend` delivers through the Resend HTTP API. */
-  provider: 'console' | 'resend';
+  /** `console` only logs codes (development); `resend` and `smtp` deliver email. */
+  provider: 'console' | 'resend' | 'smtp';
   apiKey: string;
-  /** Sender address, e.g. `SS <no-reply@yourdomain.com>`. Must be on a verified domain. */
+  /** Sender address, e.g. `SS <no-reply@yourdomain.com>`. */
   from: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser: string;
+  smtpPassword: string;
 }
 
 export interface Configuration {
@@ -155,9 +160,19 @@ export default (): Configuration => ({
     secret: process.env.COMMISSION_EVENTS_SECRET ?? '',
   },
   email: {
-    provider: process.env.EMAIL_PROVIDER === 'resend' ? 'resend' : 'console',
+    provider:
+      process.env.EMAIL_PROVIDER === 'resend'
+        ? 'resend'
+        : process.env.EMAIL_PROVIDER === 'smtp'
+          ? 'smtp'
+          : 'console',
     apiKey: process.env.EMAIL_API_KEY ?? '',
     from: process.env.EMAIL_FROM ?? '',
+    smtpHost: process.env.SMTP_HOST ?? '',
+    smtpPort: parseInt(process.env.SMTP_PORT ?? '587', 10),
+    smtpSecure: process.env.SMTP_SECURE === 'true',
+    smtpUser: process.env.SMTP_USER ?? '',
+    smtpPassword: process.env.SMTP_PASSWORD ?? '',
   },
   payments: {
     allowStub: process.env.ALLOW_PAYMENT_STUB === 'true',

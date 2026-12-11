@@ -80,4 +80,13 @@ export const validationSchema = Joi.object({
   TAX_GST_RATE: Joi.number().min(0).max(100).default(0),
   TAX_PST_RATE: Joi.number().min(0).max(100).default(0),
   TAX_WHT_RATE: Joi.number().min(0).max(100).default(0),
+
+  EMAIL_PROVIDER: Joi.string().valid('console', 'resend', 'smtp').default('console'),
+  EMAIL_API_KEY: Joi.string().allow('').default(''),
+  EMAIL_FROM: Joi.string().allow('').default(''),
+  SMTP_HOST: Joi.string().allow('').default(''),
+  SMTP_PORT: Joi.number().port().default(587),
+  SMTP_SECURE: Joi.boolean().default(false),
+  SMTP_USER: Joi.string().allow('').default(''),
+  SMTP_PASSWORD: Joi.string().allow('').default(''),
 });
