@@ -4,6 +4,7 @@ import { roundMoney } from '@/common/money/round-money';
 import { ApprovalsService } from '@/modules/approvals/approvals.service';
 import { MoneyApproval } from '@/modules/approvals/entities/money-approval.entity';
 import { CommissionPayoutRequest, type PayoutRequestStatus } from '../entities/commission-payout-request.entity';
+import { VENDOR_LINE_CHANNELS, VENDOR_LINE_TABLE } from '../enums/line-channel';
 import { toPayoutRequestView, type PayoutRequestView } from './vendor-commission.service';
 
 /**
@@ -106,13 +107,15 @@ export class PayoutRequestsService {
       request.decidedAt = new Date();
       request.rejectionReason = reason;
       // Lines whose order was returned or cancelled stay reversed; the rest go back to unpaid.
-      await em.query(
-        `UPDATE order_items
-            SET payout_status = CASE WHEN payout_status = 'reversed' THEN 'reversed' ELSE 'unpaid' END,
-                payout_request_id = NULL
-          WHERE payout_request_id = $1`,
-        [request.id],
-      );
+      for (const channel of VENDOR_LINE_CHANNELS) {
+        await em.query(
+          `UPDATE ${VENDOR_LINE_TABLE[channel]}
+              SET payout_status = CASE WHEN payout_status = 'reversed' THEN 'reversed' ELSE 'unpaid' END,
+                  payout_request_id = NULL
+            WHERE payout_request_id = $1`,
+          [request.id],
+        );
+      }
       await em.query(
         `UPDATE vendor_payable_adjustments SET status = 'pending', payout_request_id = NULL
           WHERE payout_request_id = $1`,
@@ -137,13 +140,17 @@ export class PayoutRequestsService {
       if (!(await this.approvals.isFullyApproved(em, 'payout', request.id))) {
         throw new BadRequestException('This payout needs its approvals before it can be paid');
       }
-      // TypeORM returns [rows, rowCount] for UPDATE, so the rows are the first element.
-      const [paidLines]: [{ amount: string }[], number] = await em.query(
-        `UPDATE order_items SET payout_status = 'paid'
-          WHERE payout_request_id = $1 AND payout_status = 'requested'
-          RETURNING vendor_payable_amount AS amount`,
-        [request.id],
-      );
+      // Retail and wholesale lines are both paid here (M5). TypeORM returns [rows, rowCount] for UPDATE.
+      const paidLines: { amount: string }[] = [];
+      for (const channel of VENDOR_LINE_CHANNELS) {
+        const [rows]: [{ amount: string }[], number] = await em.query(
+          `UPDATE ${VENDOR_LINE_TABLE[channel]} SET payout_status = 'paid'
+            WHERE payout_request_id = $1 AND payout_status = 'requested'
+            RETURNING vendor_payable_amount AS amount`,
+          [request.id],
+        );
+        paidLines.push(...rows);
+      }
       const [finalAdjustments]: [{ amount: string }[], number] = await em.query(
         `UPDATE vendor_payable_adjustments SET status = 'final'
           WHERE payout_request_id = $1 AND status = 'applied'

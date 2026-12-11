@@ -15,7 +15,7 @@ import {
 /** The signed-in vendor's commission summary, lines and payout requests (design 16.6). */
 @ApiTags('Vendor commission')
 @ApiBearerAuth()
-@Roles(UserRole.VENDOR)
+@Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
 @Controller('vendor')
 export class VendorCommissionController {
   constructor(private readonly vendorCommission: VendorCommissionService) {}

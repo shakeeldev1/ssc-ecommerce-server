@@ -11,7 +11,12 @@ import type { VendorBankChange } from '@/modules/vendors/interfaces/vendor-bank-
 import { isBankChangePending } from '@/modules/vendors/utils/bank-change.util';
 import { CommissionPayoutRequest } from '../entities/commission-payout-request.entity';
 import type { PayoutRequestStatus } from '../entities/commission-payout-request.entity';
-import { VendorPayableAdjustment } from '../entities/vendor-payable-adjustment.entity';
+import {
+  VENDOR_ADJUSTMENT_COLUMN,
+  VENDOR_LINE_CHANNELS,
+  VENDOR_LINE_TABLE,
+  type VendorLineChannel,
+} from '../enums/line-channel';
 
 export interface VendorCommissionSummary {
   listedTotal: number;
@@ -25,6 +30,7 @@ export interface VendorCommissionSummary {
 
 export interface VendorCommissionLineView {
   id: string;
+  channel: VendorLineChannel;
   orderNumber: string;
   productName: string;
   quantity: number;
@@ -70,8 +76,27 @@ export const toPayoutRequestView = (
 });
 
 /**
+ * Every vendor line, retail and wholesale, as one read-only set (M5). Both line tables carry the same
+ * payable columns, so the summary and the history read them together. `order_status` drives the
+ * "delivered" rule for payable lines.
+ */
+const VENDOR_LINES_SQL = `
+  SELECT 'retail'::text AS channel, oi.id, oi.vendor_id, o.order_number, oi.product_name, oi.quantity,
+         oi.listed_amount, oi.vendor_card_discount_amount, oi.commission_amount,
+         oi.vendor_payable_amount, oi.payout_status, oi.created_at, o.status AS order_status
+    FROM order_items oi
+    JOIN orders o ON o.id = oi.order_id
+  UNION ALL
+  SELECT 'wholesale'::text, wi.id, wi.vendor_id, w.order_number, wi.product_name, wi.quantity,
+         wi.listed_amount, wi.vendor_card_discount_amount, wi.commission_amount,
+         wi.vendor_payable_amount, wi.payout_status, wi.created_at, w.status
+    FROM wholesale_order_items wi
+    JOIN wholesale_orders w ON w.id = wi.order_id`;
+
+/**
  * Vendor side of the commission engine (design 16.6): summary, per-line history, payout requests,
- * and reversals of order lines whose payable is already requested or paid.
+ * and reversals of order lines whose payable is already requested or paid. Retail and wholesale lines
+ * follow the same rules (M5); each channel's line table is addressed by VENDOR_LINE_TABLE.
  */
 @Injectable()
 export class VendorCommissionService {
@@ -91,16 +116,16 @@ export class VendorCommissionService {
   async summary(userId: string): Promise<VendorCommissionSummary> {
     const vendorId = await this.vendorIdFor(userId);
     const [totals] = await this.dataSource.query(
-      `SELECT
-         COALESCE(SUM(oi.listed_amount) FILTER (WHERE oi.payout_status <> 'reversed'), 0) AS listed,
-         COALESCE(SUM(oi.vendor_card_discount_amount) FILTER (WHERE oi.payout_status <> 'reversed'), 0) AS card_discount,
-         COALESCE(SUM(oi.commission_amount) FILTER (WHERE oi.payout_status <> 'reversed'), 0) AS commission,
-         COALESCE(SUM(oi.vendor_payable_amount) FILTER (WHERE oi.payout_status = 'unpaid' AND o.status = 'delivered'), 0) AS payable_lines,
-         COALESCE(SUM(oi.vendor_payable_amount) FILTER (WHERE oi.payout_status = 'requested'), 0) AS requested_lines,
-         COALESCE(SUM(oi.vendor_payable_amount) FILTER (WHERE oi.payout_status = 'paid'), 0) AS paid_lines
-       FROM order_items oi
-       JOIN orders o ON o.id = oi.order_id
-       WHERE oi.vendor_id = $1`,
+      `WITH vendor_lines AS (${VENDOR_LINES_SQL})
+       SELECT
+         COALESCE(SUM(listed_amount) FILTER (WHERE payout_status <> 'reversed'), 0) AS listed,
+         COALESCE(SUM(vendor_card_discount_amount) FILTER (WHERE payout_status <> 'reversed'), 0) AS card_discount,
+         COALESCE(SUM(commission_amount) FILTER (WHERE payout_status <> 'reversed'), 0) AS commission,
+         COALESCE(SUM(vendor_payable_amount) FILTER (WHERE payout_status = 'unpaid' AND order_status = 'delivered'), 0) AS payable_lines,
+         COALESCE(SUM(vendor_payable_amount) FILTER (WHERE payout_status = 'requested'), 0) AS requested_lines,
+         COALESCE(SUM(vendor_payable_amount) FILTER (WHERE payout_status = 'paid'), 0) AS paid_lines
+       FROM vendor_lines
+       WHERE vendor_id = $1`,
       [vendorId],
     );
     const [adjustments] = await this.dataSource.query(
@@ -132,6 +157,7 @@ export class VendorCommissionService {
   ): Promise<{ items: VendorCommissionLineView[]; total: number; page: number; limit: number }> {
     const vendorId = await this.vendorIdFor(userId);
     const rows: {
+      channel: VendorLineChannel;
       id: string;
       orderNumber: string;
       productName: string;
@@ -143,26 +169,28 @@ export class VendorCommissionService {
       payoutStatus: string;
       createdAt: Date;
     }[] = await this.dataSource.query(
-      `SELECT oi.id, o.order_number AS "orderNumber", oi.product_name AS "productName",
-              oi.quantity, oi.listed_amount AS "listedAmount",
-              oi.vendor_card_discount_amount AS "cardDiscountAmount",
-              oi.commission_amount AS "commissionAmount",
-              oi.vendor_payable_amount AS "vendorPayable",
-              oi.payout_status AS "payoutStatus", oi.created_at AS "createdAt"
-         FROM order_items oi
-         JOIN orders o ON o.id = oi.order_id
-        WHERE oi.vendor_id = $1
-        ORDER BY oi.created_at DESC, oi.id DESC
+      `WITH vendor_lines AS (${VENDOR_LINES_SQL})
+       SELECT channel, id, order_number AS "orderNumber", product_name AS "productName",
+              quantity, listed_amount AS "listedAmount",
+              vendor_card_discount_amount AS "cardDiscountAmount",
+              commission_amount AS "commissionAmount",
+              vendor_payable_amount AS "vendorPayable",
+              payout_status AS "payoutStatus", created_at AS "createdAt"
+         FROM vendor_lines
+        WHERE vendor_id = $1
+        ORDER BY created_at DESC, id DESC
         LIMIT $2 OFFSET $3`,
       [vendorId, limit, (page - 1) * limit],
     );
     const [count] = await this.dataSource.query(
-      'SELECT COUNT(*)::int AS total FROM order_items WHERE vendor_id = $1',
+      `WITH vendor_lines AS (${VENDOR_LINES_SQL})
+       SELECT COUNT(*)::int AS total FROM vendor_lines WHERE vendor_id = $1`,
       [vendorId],
     );
     return {
       items: rows.map((row) => ({
         id: row.id,
+        channel: row.channel,
         orderNumber: row.orderNumber,
         productName: row.productName,
         quantity: row.quantity,
@@ -180,8 +208,8 @@ export class VendorCommissionService {
   }
 
   /**
-   * Requests every payable amount that is not yet in a request: delivered lines still unpaid, plus
-   * pending reversal adjustments. The lines and adjustments are attached to the new request.
+   * Requests every payable amount that is not yet in a request: delivered lines still unpaid (retail and
+   * wholesale), plus pending reversal adjustments. The lines and adjustments are attached to the new request.
    */
   async requestPayout(userId: string): Promise<PayoutRequestView> {
     return this.dataSource.transaction(async (em) => {
@@ -199,7 +227,7 @@ export class VendorCommissionService {
       }
 
       // Locks the lines it selects, so a return committing at the same time waits or is seen first.
-      const items: { id: string; amount: string }[] = await em.query(
+      const retailItems: { id: string; amount: string }[] = await em.query(
         `SELECT oi.id, oi.vendor_payable_amount AS amount
            FROM order_items oi
            JOIN orders o ON o.id = oi.order_id
@@ -207,6 +235,18 @@ export class VendorCommissionService {
           FOR UPDATE OF oi`,
         [vendorId],
       );
+      const wholesaleItems: { id: string; amount: string }[] = await em.query(
+        `SELECT wi.id, wi.vendor_payable_amount AS amount
+           FROM wholesale_order_items wi
+           JOIN wholesale_orders w ON w.id = wi.order_id
+          WHERE wi.vendor_id = $1 AND wi.payout_status = 'unpaid' AND w.status = 'delivered'
+          FOR UPDATE OF wi`,
+        [vendorId],
+      );
+      const items: { id: string; amount: string; channel: VendorLineChannel }[] = [
+        ...retailItems.map((item) => ({ ...item, channel: 'retail' as const })),
+        ...wholesaleItems.map((item) => ({ ...item, channel: 'wholesale' as const })),
+      ];
       const adjustments: { id: string; amount: string }[] = await em.query(
         `SELECT id, amount FROM vendor_payable_adjustments
           WHERE vendor_id = $1 AND status = 'pending'`,
@@ -231,16 +271,18 @@ export class VendorCommissionService {
           requestedBy: userId,
         }),
       );
-      if (items.length > 0) {
+      for (const channel of VENDOR_LINE_CHANNELS) {
+        const ids = items.filter((item) => item.channel === channel).map((item) => item.id);
+        if (ids.length === 0) continue;
         // Only lines still unpaid are claimed; a line that changed state since it was selected fails the request.
         // TypeORM returns [rows, rowCount] for UPDATE, so the rows are the first element.
         const [claimed]: [unknown[], number] = await em.query(
-          `UPDATE order_items SET payout_status = 'requested', payout_request_id = $1
+          `UPDATE ${VENDOR_LINE_TABLE[channel]} SET payout_status = 'requested', payout_request_id = $1
             WHERE id = ANY($2) AND payout_status = 'unpaid'
             RETURNING id`,
-          [request.id, items.map((item) => item.id)],
+          [request.id, ids],
         );
-        if (claimed.length !== items.length) {
+        if (claimed.length !== ids.length) {
           throw new ConflictException('A sale changed while this payout was being requested. Please try again.');
         }
       }
@@ -259,9 +301,9 @@ export class VendorCommissionService {
   }
 
   /**
-   * Reverses a vendor's payable for every line of an order that was cancelled or returned.
-   * An unpaid line is marked reversed. A line already in a request or paid keeps its state, and a
-   * negative adjustment nets against the vendor's next payout (design section 7 and Phase 5).
+   * Reverses a vendor's payable for every line of an order that was cancelled or returned, retail or
+   * wholesale. An unpaid line is marked reversed. A line already in a request or paid keeps its state,
+   * and a negative adjustment nets against the vendor's next payout (design section 7 and Phase 5).
    * Called inside the order's transaction.
    */
   async reverseItemsForOrder(em: EntityManager, orderId: string): Promise<void> {
@@ -286,13 +328,21 @@ export class VendorCommissionService {
    */
   async reverseOrderItemUnits(
     em: EntityManager,
-    params: { orderItemId: string; units: number; lineUnits: number; returnedUnitsBefore: number },
+    params: {
+      orderItemId: string;
+      units: number;
+      lineUnits: number;
+      returnedUnitsBefore: number;
+      channel?: VendorLineChannel;
+    },
   ): Promise<void> {
     const { orderItemId, units, lineUnits, returnedUnitsBefore } = params;
+    const channel = params.channel ?? 'retail';
+    const table = VENDOR_LINE_TABLE[channel];
     const [item]: { id: string; vendor_id: string; payout_status: string; vendor_payable_amount: string | null }[] =
       await em.query(
         `SELECT id, vendor_id, payout_status, vendor_payable_amount
-           FROM order_items WHERE id = $1 AND vendor_id IS NOT NULL FOR UPDATE`,
+           FROM ${table} WHERE id = $1 AND vendor_id IS NOT NULL FOR UPDATE`,
         [orderItemId],
       );
     if (!item || item.payout_status === 'reversed') return;
@@ -310,7 +360,7 @@ export class VendorCommissionService {
       const left = roundMoney(payable - release);
       const fullyReturned = units === remainingUnits;
       await em.query(
-        `UPDATE order_items
+        `UPDATE ${table}
             SET vendor_payable_amount = $2,
                 payout_status = CASE WHEN $3::boolean THEN 'reversed' ELSE payout_status END
           WHERE id = $1`,
@@ -319,69 +369,78 @@ export class VendorCommissionService {
       return;
     }
 
-    const [{ released }]: { released: string }[] = await em.query(
-      `SELECT COALESCE(SUM(amount), 0) AS released FROM vendor_payable_adjustments WHERE order_item_id = $1`,
-      [orderItemId],
-    );
+    const released = await this.releasedAdjustments(em, channel, item.id);
     const release = amountForReturn({
       total: payable,
-      alreadyReleased: roundMoney(-Number(released)),
+      alreadyReleased: roundMoney(-released),
       units,
       lineUnits,
       returnedUnitsBefore,
     });
     if (release <= 0) return;
-    await em
-      .createQueryBuilder()
-      .insert()
-      .into(VendorPayableAdjustment)
-      .values({
-        vendorId: item.vendor_id,
-        orderItemId: item.id,
-        amount: roundMoney(-release),
-        status: 'pending',
-        payoutRequestId: null,
-      })
-      .execute();
+    await this.insertAdjustment(em, channel, item.id, item.vendor_id, roundMoney(-release));
   }
 
+  /** Reverses the payable of the given lines (or every line of the order when `orderItemIds` is null), in both channels. */
   private async reverseVendorLines(
     em: EntityManager,
     orderId: string,
     orderItemIds: string[] | null,
   ): Promise<void> {
-    const items: { id: string; vendor_id: string; payout_status: string; vendor_payable_amount: string | null }[] =
-      await em.query(
-        `SELECT id, vendor_id, payout_status, vendor_payable_amount
-           FROM order_items
-          WHERE order_id = $1 AND vendor_id IS NOT NULL
-            AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
-          FOR UPDATE`,
-        [orderId, orderItemIds],
-      );
-    for (const item of items) {
-      if (item.payout_status === 'reversed') continue;
-      // Unpaid and requested lines were never paid out, so they become reversed. A reversed line that
-      // belongs to a request is left out when the request is paid (mark-paid pays only 'requested' lines).
-      if (item.payout_status === 'unpaid' || item.payout_status === 'requested') {
-        await em.query(`UPDATE order_items SET payout_status = 'reversed' WHERE id = $1`, [item.id]);
-        continue;
+    for (const channel of VENDOR_LINE_CHANNELS) {
+      const items: { id: string; vendor_id: string; payout_status: string; vendor_payable_amount: string | null }[] =
+        await em.query(
+          `SELECT id, vendor_id, payout_status, vendor_payable_amount
+             FROM ${VENDOR_LINE_TABLE[channel]}
+            WHERE order_id = $1 AND vendor_id IS NOT NULL
+              AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
+            FOR UPDATE`,
+          [orderId, orderItemIds],
+        );
+      for (const item of items) {
+        if (item.payout_status === 'reversed') continue;
+        // Unpaid and requested lines were never paid out, so they become reversed. A reversed line that
+        // belongs to a request is left out when the request is paid (mark-paid pays only 'requested' lines).
+        if (item.payout_status === 'unpaid' || item.payout_status === 'requested') {
+          await em.query(`UPDATE ${VENDOR_LINE_TABLE[channel]} SET payout_status = 'reversed' WHERE id = $1`, [
+            item.id,
+          ]);
+          continue;
+        }
+        // A paid line is reversed by the amount not yet released, so a repeat call never reverses it twice.
+        const payable = Number(item.vendor_payable_amount ?? 0);
+        const released = await this.releasedAdjustments(em, channel, item.id);
+        const remaining = roundMoney(payable + released);
+        if (remaining <= 0) continue;
+        await this.insertAdjustment(em, channel, item.id, item.vendor_id, roundMoney(-remaining));
       }
-      const payable = Number(item.vendor_payable_amount ?? 0);
-      if (payable <= 0) continue;
-      await em
-        .createQueryBuilder()
-        .insert()
-        .into(VendorPayableAdjustment)
-        .values({
-          vendorId: item.vendor_id,
-          orderItemId: item.id,
-          amount: roundMoney(-payable),
-          status: 'pending',
-          payoutRequestId: null,
-        })
-        .orIgnore()
-        .execute();
     }
+  }
+
+  /** The total already released by adjustments on one line (a negative number, or 0). */
+  private async releasedAdjustments(
+    em: EntityManager,
+    channel: VendorLineChannel,
+    lineId: string,
+  ): Promise<number> {
+    const [{ released }]: { released: string }[] = await em.query(
+      `SELECT COALESCE(SUM(amount), 0) AS released FROM vendor_payable_adjustments WHERE ${VENDOR_ADJUSTMENT_COLUMN[channel]} = $1`,
+      [lineId],
+    );
+    return roundMoney(Number(released));
+  }
+
+  private async insertAdjustment(
+    em: EntityManager,
+    channel: VendorLineChannel,
+    lineId: string,
+    vendorId: string,
+    amount: number,
+  ): Promise<void> {
+    await em.query(
+      `INSERT INTO vendor_payable_adjustments (vendor_id, ${VENDOR_ADJUSTMENT_COLUMN[channel]}, amount, status)
+       VALUES ($1, $2, $3, 'pending')`,
+      [vendorId, lineId, amount],
+    );
   }
 }

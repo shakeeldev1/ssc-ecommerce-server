@@ -12,6 +12,7 @@ import { CommissionChannel } from '@/modules/commission/enums/commission-channel
 import { CommissionService } from '@/modules/commission/commission.service';
 import { CommissionLedgerService } from '@/modules/commission-engine/services/commission-ledger.service';
 import { CommissionOutboxService } from '@/modules/commission-engine/services/commission-outbox.service';
+import type { VendorLineChannel } from '@/modules/commission-engine/enums/line-channel';
 import { VendorCommissionService } from '@/modules/commission-engine/services/vendor-commission.service';
 import { InventoryService } from '@/modules/inventory/inventory.service';
 import { Order } from '@/modules/orders/entities/order.entity';
@@ -53,6 +54,10 @@ const LINE_TABLE: Record<CommissionChannel, string> = {
   [CommissionChannel.RETAIL]: 'order_items',
   [CommissionChannel.WHOLESALE]: 'wholesale_order_items',
 };
+
+/** The commission-engine line channel for a return's order channel. */
+const lineChannel = (channel: CommissionChannel): VendorLineChannel =>
+  channel === CommissionChannel.RETAIL ? 'retail' : 'wholesale';
 
 /**
  * Per-item returns and exchanges (docs/money-safety-plan.md section 2 and M1).
@@ -374,21 +379,23 @@ export class ReturnsService {
         `Returned on request ${request.id}`,
         em,
       );
-      if (request.orderChannel === CommissionChannel.RETAIL) {
-        await this.commissionLedger.reverseOrderItemUnits(em, {
-          itemId: line.id,
-          returnItemId: item.id,
-          units,
-          lineUnits,
-          returnedUnitsBefore: unitsBefore,
-        });
-        await this.vendorCommission.reverseOrderItemUnits(em, {
-          orderItemId: line.id,
-          units,
-          lineUnits,
-          returnedUnitsBefore: unitsBefore,
-        });
-      }
+      // Retail and wholesale lines reverse the same way (M5); only the line table and source differ.
+      const channel = lineChannel(request.orderChannel);
+      await this.commissionLedger.reverseOrderItemUnits(em, {
+        itemId: line.id,
+        returnItemId: item.id,
+        units,
+        lineUnits,
+        returnedUnitsBefore: unitsBefore,
+        channel,
+      });
+      await this.vendorCommission.reverseOrderItemUnits(em, {
+        orderItemId: line.id,
+        units,
+        lineUnits,
+        returnedUnitsBefore: unitsBefore,
+        channel,
+      });
       await em.getRepository(ReturnRequestItem).update(item.id, {
         restock,
         refundAmount: refund,
@@ -447,7 +454,7 @@ export class ReturnsService {
     await this.inventoryService.consumeReservation(reservation.id, em);
 
     // Only the exchanged line's commission and vendor payable are reversed; the rest of the order stands.
-    await this.commissionLedger.reverseOrderItem(em, line.id);
+    await this.commissionLedger.reverseOrderItem(em, line.id, lineChannel(request.orderChannel));
     await this.vendorCommission.reverseOrderItems(em, request.orderId, [line.id]);
     await em.getRepository(ReturnRequestItem).update(item.id, { restock, refundAmount: null });
   }

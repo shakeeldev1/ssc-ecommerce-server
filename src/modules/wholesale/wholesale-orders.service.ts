@@ -13,6 +13,9 @@ import { Configuration } from '@/config/configuration';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { findUnpurchasableVariantIds } from '@/modules/catalog/utils/purchasability.util';
 import { CommissionService } from '@/modules/commission/commission.service';
+import { CommissionAgreementsService } from '@/modules/commission-engine/services/commission-agreements.service';
+import { VendorCommissionService } from '@/modules/commission-engine/services/vendor-commission.service';
+import { vendorPayableFor } from '@/modules/orders/utils/vendor-line-pricing';
 import { CommissionLedgerService } from '@/modules/commission-engine/services/commission-ledger.service';
 import { CommissionOutboxService } from '@/modules/commission-engine/services/commission-outbox.service';
 import { CommissionChannel } from '@/modules/commission/enums/commission-channel.enum';
@@ -59,6 +62,8 @@ export class WholesaleOrdersService {
     private readonly taxService: TaxService,
     private readonly configService: ConfigService<Configuration, true>,
     private readonly dataSource: DataSource,
+    private readonly commissionAgreements: CommissionAgreementsService,
+    private readonly vendorCommission: VendorCommissionService,
   ) {}
 
   private isPaymentStubAllowed(): boolean {
@@ -185,10 +190,13 @@ export class WholesaleOrdersService {
             unitPrice: line.unitPrice,
             quantity: line.item.quantity,
             lineTotal: line.lineTotal,
+            vendorId: line.item.productVariant.product?.vendorId ?? null,
+            listedAmount: line.lineTotal,
           }),
         ),
       );
       await this.assignPaidShares(em, order.id, order.totalAmount);
+      await this.recordVendorLines(em, order.id);
 
       await em.getRepository(WholesaleOrderStatusHistory).save(
         em.getRepository(WholesaleOrderStatusHistory).create({
@@ -294,9 +302,12 @@ export class WholesaleOrdersService {
         unitPrice: pricePerUnit,
         quantity,
         lineTotal,
+        vendorId: variant.product?.vendorId ?? null,
+        listedAmount: lineTotal,
       }),
     );
     await this.assignPaidShares(em, order.id, order.totalAmount);
+    await this.recordVendorLines(em, order.id);
 
     await em.getRepository(WholesaleOrderStatusHistory).save(
       em.getRepository(WholesaleOrderStatusHistory).create({
@@ -352,6 +363,35 @@ export class WholesaleOrdersService {
   }
 
   /** Sets each line's paid share of the order total (see allocatePaidShares). Runs inside the order's transaction. */
+  /**
+   * M5: a vendor's wholesale line writes its commission lines and vendor payable exactly like a retail
+   * line (same agreement, same ledger, same payout). Platform-owned lines carry none. Runs inside the
+   * order's transaction, after the items are saved.
+   */
+  private async recordVendorLines(em: EntityManager, orderId: string): Promise<void> {
+    const repository = em.getRepository(WholesaleOrderItem);
+    const items = await repository.find({ where: { orderId } });
+    for (const item of items) {
+      if (!item.vendorId || item.listedAmount === null) continue;
+      const agreement = await this.commissionAgreements.findCurrent('vendor', item.vendorId, em);
+      let commission = 0;
+      if (agreement) {
+        const allocation = await this.commissionLedger.recordWholesaleOrderItem(
+          em,
+          { id: item.id, orderId, vendorId: item.vendorId, listedAmount: item.listedAmount },
+          agreement,
+        );
+        commission = roundMoney(allocation.lines.reduce((sum, line) => sum + line.amount, 0));
+      }
+      await repository.update(item.id, {
+        commissionAmount: commission,
+        commissionAgreementId: agreement?.id ?? null,
+        commissionAgreementVersion: agreement?.version ?? null,
+        vendorPayableAmount: vendorPayableFor(item.listedAmount, item.vendorCardDiscountAmount, commission),
+      });
+    }
+  }
+
   private async assignPaidShares(em: EntityManager, orderId: string, orderTotal: number): Promise<void> {
     const repository = em.getRepository(WholesaleOrderItem);
     const items = await repository.find({ where: { orderId } });
@@ -457,6 +497,7 @@ export class WholesaleOrdersService {
     if (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) {
       await this.commissionService.reverseForOrder(order.id, em);
       await this.commissionLedger.reverseForOrder(em, order.id);
+      await this.vendorCommission.reverseItemsForOrder(em, order.id);
     }
 
     // A paid order cancelled or returned as a whole gets one refund per line, awaiting approval and a bank transfer.

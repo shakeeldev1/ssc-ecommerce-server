@@ -13,10 +13,17 @@ import {
   type CommissionSplit,
   type ResolvedBeneficiaries,
 } from '../utils/calculate-commission';
+import {
+  VENDOR_LINE_CHANNELS,
+  VENDOR_LINE_SOURCE,
+  VENDOR_LINE_TABLE,
+  type VendorLineChannel,
+} from '../enums/line-channel';
 import type { CommissionEventType } from '../utils/commission-event-signature';
 
 export const PARTNER_SALE_SOURCE = 'partner_transaction';
-export const ORDER_ITEM_SOURCE = 'order_item';
+export const ORDER_ITEM_SOURCE = VENDOR_LINE_SOURCE.retail;
+export const WHOLESALE_ITEM_SOURCE = VENDOR_LINE_SOURCE.wholesale;
 /** The attribution source used for orders (sale_attributions.source_type). */
 const ORDER_ATTRIBUTION_SOURCE = 'order';
 
@@ -111,21 +118,44 @@ export class CommissionLedgerService {
     agreement: CommissionAgreement,
   ): Promise<CommissionAllocation> {
     const resolved = await this.resolvedFor(em, ORDER_ATTRIBUTION_SOURCE, item.orderId);
+    return this.writeItemLines(em, 'retail', item, agreement, resolved);
+  }
+
+  /**
+   * Writes the lines of one wholesale order line (M5: the same commission as retail). Wholesale buyers
+   * are businesses, so no school or franchise is attributed and the whole commission goes to the platform.
+   */
+  async recordWholesaleOrderItem(
+    em: EntityManager,
+    item: OrderItemForLedger,
+    agreement: CommissionAgreement,
+  ): Promise<CommissionAllocation> {
+    return this.writeItemLines(em, 'wholesale', item, agreement, NO_BENEFICIARIES);
+  }
+
+  private async writeItemLines(
+    em: EntityManager,
+    channel: VendorLineChannel,
+    item: OrderItemForLedger,
+    agreement: CommissionAgreement,
+    resolved: ResolvedBeneficiaries,
+  ): Promise<CommissionAllocation> {
+    const sourceType = VENDOR_LINE_SOURCE[channel];
     const allocation = this.allocate(item.listedAmount, agreement, resolved);
     if (allocation.capped) {
-      this.logger.warn(`Commission shares capped for order item ${item.id} (cap rule)`);
+      this.logger.warn(`Commission shares capped for ${sourceType} ${item.id} (cap rule)`);
     }
 
     const rows = allocation.lines.map((line) =>
       this.lineRow({
-        sourceType: ORDER_ITEM_SOURCE,
+        sourceType,
         sourceId: item.id,
         subjectType: 'vendor',
         subjectId: item.vendorId,
         baseAmount: item.listedAmount,
         agreement,
         line,
-        idempotencyKey: `${ORDER_ITEM_SOURCE}:${item.id}:${line.beneficiaryType}`,
+        idempotencyKey: `${sourceType}:${item.id}:${line.beneficiaryType}`,
       }),
     );
     await this.insertLines(em, rows);
@@ -201,21 +231,29 @@ export class CommissionLedgerService {
    * only: the original stays as it was, and the reversal nets against the next payout.
    */
   async reverseForOrder(em: EntityManager, orderId: string): Promise<void> {
-    const items: { id: string }[] = await em.query(
-      'SELECT id FROM order_items WHERE order_id = $1 AND vendor_id IS NOT NULL',
-      [orderId],
-    );
-    for (const item of items) {
-      await this.reverseOrderItem(em, item.id);
+    // An order id lives in one table only, so this reverses retail or wholesale lines, whichever it is.
+    for (const channel of VENDOR_LINE_CHANNELS) {
+      const items: { id: string }[] = await em.query(
+        `SELECT id FROM ${VENDOR_LINE_TABLE[channel]} WHERE order_id = $1 AND vendor_id IS NOT NULL`,
+        [orderId],
+      );
+      for (const item of items) {
+        await this.reverseOrderItem(em, item.id, channel);
+      }
     }
   }
 
   /** Reverses one order line's commission once. A second call finds the reversal and does nothing. */
-  async reverseOrderItem(em: EntityManager, itemId: string): Promise<boolean> {
-    await this.lockSource(em, ORDER_ITEM_SOURCE, itemId);
+  async reverseOrderItem(
+    em: EntityManager,
+    itemId: string,
+    channel: VendorLineChannel = 'retail',
+  ): Promise<boolean> {
+    const sourceType = VENDOR_LINE_SOURCE[channel];
+    await this.lockSource(em, sourceType, itemId);
 
     const lines = await em.getRepository(CommissionLedgerLine).find({
-      where: { sourceType: ORDER_ITEM_SOURCE, sourceId: itemId },
+      where: { sourceType, sourceId: itemId },
     });
     // A line is open when it is an original and no reversal points at it. A rebuild may have
     // reversed the platform line and written new school and franchise lines; those still get reversed.
@@ -244,13 +282,15 @@ export class CommissionLedgerService {
       units: number;
       lineUnits: number;
       returnedUnitsBefore: number;
+      channel?: VendorLineChannel;
     },
   ): Promise<void> {
     const { itemId, returnItemId, units, lineUnits, returnedUnitsBefore } = params;
-    await this.lockSource(em, ORDER_ITEM_SOURCE, itemId);
+    const sourceType = VENDOR_LINE_SOURCE[params.channel ?? 'retail'];
+    await this.lockSource(em, sourceType, itemId);
 
     const lines = await em.getRepository(CommissionLedgerLine).find({
-      where: { sourceType: ORDER_ITEM_SOURCE, sourceId: itemId },
+      where: { sourceType, sourceId: itemId },
     });
     const originals = lines.filter((line) => line.reversalOfId === null);
     for (const line of originals) {
@@ -607,8 +647,10 @@ export class CommissionLedgerService {
       attributionSourceId = sourceId;
       subjectTable = 'partners';
     } else {
+      const lineTable =
+        sourceType === WHOLESALE_ITEM_SOURCE ? VENDOR_LINE_TABLE.wholesale : VENDOR_LINE_TABLE.retail;
       const orders: { order_id: string }[] = await em.query(
-        'SELECT order_id FROM order_items WHERE id = $1',
+        `SELECT order_id FROM ${lineTable} WHERE id = $1`,
         [sourceId],
       );
       attributionSource = ORDER_ATTRIBUTION_SOURCE;

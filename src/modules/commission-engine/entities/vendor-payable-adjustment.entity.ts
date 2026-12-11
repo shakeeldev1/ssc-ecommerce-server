@@ -16,9 +16,15 @@ export class VendorPayableAdjustment {
   @Column({ type: 'uuid', name: 'vendor_id' })
   vendorId: string;
 
+  /** The retail line this adjustment reverses. Exactly one of this and wholesaleOrderItemId is set. */
   @Index()
-  @Column({ type: 'uuid', name: 'order_item_id' })
-  orderItemId: string;
+  @Column({ type: 'uuid', name: 'order_item_id', nullable: true })
+  orderItemId: string | null;
+
+  /** The wholesale line this adjustment reverses (M5). Exactly one of this and orderItemId is set. */
+  @Index('IDX_vendor_payable_adjustments_wholesale_item')
+  @Column({ type: 'uuid', name: 'wholesale_order_item_id', nullable: true })
+  wholesaleOrderItemId: string | null;
 
   @Column({
     type: 'numeric',

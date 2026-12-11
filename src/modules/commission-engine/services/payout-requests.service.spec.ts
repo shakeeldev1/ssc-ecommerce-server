@@ -36,7 +36,11 @@ const buildService = (
   };
   const query = vi.fn(async (sql: string, _params?: unknown[]) => {
     // A driver returns [rows, rowCount] for UPDATE ... RETURNING (confirmed by the end-to-end run).
-    if (sql.includes('RETURNING vendor_payable_amount')) return [paidLines, paidLines.length];
+    // The seeded lines belong to retail order_items; wholesale_order_items has none in this scenario.
+    if (sql.includes('RETURNING vendor_payable_amount') && sql.includes('UPDATE order_items')) {
+      return [paidLines, paidLines.length];
+    }
+    if (sql.includes('RETURNING vendor_payable_amount')) return [[], 0];
     if (/^\s*UPDATE /i.test(sql)) return [[], 0];
     return [] as unknown[];
   });

@@ -81,6 +81,68 @@ export class WholesaleOrderItem {
   })
   paidAmount: number | null;
 
+  /** The vendor who owns this line's product (snapshotted at checkout). Null for platform-owned lines. */
+  @Index('IDX_wholesale_order_items_vendor_id')
+  @Column({ type: 'uuid', name: 'vendor_id', nullable: true })
+  vendorId: string | null;
+
+  /** Listed price of the line (its pre-tax line total): the commission base (M5, same as retail). */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'listed_amount',
+    nullable: true,
+    transformer: decimalTransformer,
+  })
+  listedAmount: number | null;
+
+  /** Wholesale has no card-holder discount, so this is always 0. Kept for the same vendor payable formula as retail. */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'vendor_card_discount_amount',
+    default: 0,
+    transformer: decimalTransformer,
+  })
+  vendorCardDiscountAmount: number;
+
+  /** Total commission on this line (all shares together). */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'commission_amount',
+    default: 0,
+    transformer: decimalTransformer,
+  })
+  commissionAmount: number;
+
+  /** What the vendor receives for this line: listed - commission. */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'vendor_payable_amount',
+    nullable: true,
+    transformer: decimalTransformer,
+  })
+  vendorPayableAmount: number | null;
+
+  @Column({ type: 'uuid', name: 'commission_agreement_id', nullable: true })
+  commissionAgreementId: string | null;
+
+  @Column({ type: 'int', name: 'commission_agreement_version', nullable: true })
+  commissionAgreementVersion: number | null;
+
+  /** Where this line's vendor payable is: unpaid, requested in a payout, paid, or reversed (cancelled or returned). */
+  @Column({ type: 'varchar', length: 16, name: 'payout_status', default: 'unpaid' })
+  payoutStatus: 'unpaid' | 'requested' | 'paid' | 'reversed';
+
+  @Column({ type: 'uuid', name: 'payout_request_id', nullable: true })
+  payoutRequestId: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }
