@@ -5,6 +5,8 @@ import { AuthService } from '@/modules/auth/auth.service';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Public } from '@/modules/auth/decorators/public.decorator';
 import { AuthTokensDto } from '@/modules/auth/dto/auth-tokens.dto';
+import { ForgotPasswordDto } from '@/modules/auth/dto/forgot-password.dto';
+import { ResetPasswordDto } from '@/modules/auth/dto/reset-password.dto';
 import { LoginDto } from '@/modules/auth/dto/login.dto';
 import { RefreshTokenDto } from '@/modules/auth/dto/refresh-token.dto';
 import { RegisterResponseDto } from '@/modules/auth/dto/register-response.dto';
@@ -60,6 +62,26 @@ export class AuthController {
   @ApiOperation({ summary: 'Revoke a refresh token' })
   async logout(@Body() dto: RefreshTokenDto): Promise<void> {
     await this.authService.logout(dto.refreshToken);
+  }
+
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Send a password reset code. Same response whether or not the account exists.',
+  })
+  async forgotPassword(@Body() dto: ForgotPasswordDto, @Req() request: Request): Promise<void> {
+    await this.authService.requestPasswordReset(dto.email, request.ip);
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Set a new password with the emailed code. Ends every existing session.',
+  })
+  async resetPassword(@Body() dto: ResetPasswordDto, @Req() request: Request): Promise<void> {
+    await this.authService.resetPassword(dto.email, dto.code, dto.newPassword, request.ip);
   }
 
   @Get('me')

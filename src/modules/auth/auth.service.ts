@@ -4,6 +4,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -35,6 +36,8 @@ interface RefreshTokenPayload extends JwtPayload {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
@@ -205,6 +208,60 @@ export class AuthService {
       action: 'auth.password_set',
       entityName: 'User',
       entityId: userId,
+    });
+  }
+
+  /**
+   * Sends a password reset code if the account exists. The caller gets the same response either way,
+   * so this cannot be used to find out which emails have accounts. A send failure or a cooldown is
+   * logged here, never shown to the caller.
+   */
+  async requestPasswordReset(email: string, ipAddress?: string): Promise<void> {
+    const user = await this.usersService.findByEmail(email);
+    if (!user || user.status === UserStatus.SUSPENDED || user.status === UserStatus.BLOCKED) {
+      return;
+    }
+    try {
+      await this.otpService.requestOtp(user.email, OtpPurpose.PASSWORD_RESET);
+    } catch (error) {
+      // The code was not sent (cooldown or provider failure). The caller still gets the same answer.
+      this.logger.warn(
+        `Password reset code not sent (${error instanceof Error ? error.name : 'unknown'})`,
+      );
+    }
+    await this.auditLogService.record({
+      actorUserId: user.id,
+      action: 'auth.password_reset_requested',
+      entityName: 'User',
+      entityId: user.id,
+      ipAddress,
+    });
+  }
+
+  /** Sets a new password with the emailed code, then signs the account out everywhere. */
+  async resetPassword(email: string, code: string, newPassword: string, ipAddress?: string): Promise<void> {
+    await this.otpService.verifyOtp(email, code, OtpPurpose.PASSWORD_RESET);
+
+    const user = await this.usersService.findByEmail(email);
+    if (!user) {
+      throw new BadRequestException('OTP is invalid or has expired');
+    }
+    this.assertAccountUsable(user.status);
+
+    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
+    await this.usersService.setPassword(user.id, passwordHash);
+    // A reset is often a response to a compromised password, so existing sessions end now.
+    await this.refreshTokenRepository.update(
+      { userId: user.id, revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
+
+    await this.auditLogService.record({
+      actorUserId: user.id,
+      action: 'auth.password_reset',
+      entityName: 'User',
+      entityId: user.id,
+      ipAddress,
     });
   }
 

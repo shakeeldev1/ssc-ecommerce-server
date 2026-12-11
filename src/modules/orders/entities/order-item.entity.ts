@@ -162,6 +162,10 @@ export class OrderItem {
   })
   fulfillmentStatus: OrderItemFulfillmentStatus;
 
+  /** When the owning vendor accepted this line (cash-on-delivery orders wait for acceptance). Null until then. */
+  @Column({ type: 'timestamptz', name: 'vendor_accepted_at', nullable: true })
+  vendorAcceptedAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }

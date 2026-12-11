@@ -79,6 +79,8 @@ export async function createApp(): Promise<NestExpressApplication> {
     'auth/login',
     'auth/register',
     'auth/verify-email',
+    'auth/forgot-password',
+    'auth/reset-password',
     'otp',
     'card-activation',
     'students/me/card',

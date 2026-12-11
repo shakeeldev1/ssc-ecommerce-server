@@ -24,6 +24,7 @@ import { Roles } from '@/modules/auth/decorators/roles.decorator';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import { CheckoutDto } from '@/modules/orders/dto/checkout.dto';
 import { ListOrdersQueryDto } from '@/modules/orders/dto/list-orders-query.dto';
+import { RejectOwnOrderDto } from '@/modules/orders/dto/reject-own-order.dto';
 import { UpdateItemFulfillmentDto } from '@/modules/orders/dto/update-item-fulfillment.dto';
 import { UpdateOrderStatusDto } from '@/modules/orders/dto/update-order-status.dto';
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
@@ -145,12 +146,57 @@ export class OrdersController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get one of the current order (with items and status history)' })
-  getOne(
+  @ApiOperation({
+    summary: 'Get one of the current order (with items and status history)',
+    description: '`cancelable` is true when the customer may cancel the order now.',
+  })
+  async getOne(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<Order & { cancelable: boolean }> {
+    const order = await this.ordersService.getForUser(user.id, id);
+    return Object.assign(order, { cancelable: this.ordersService.isCustomerCancelable(order) });
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cancel one of the current order (only while it is pending, confirmed or processing)',
+  })
+  cancelOwn(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<Order> {
-    return this.ordersService.getForUser(user.id, id);
+    return this.ordersService.cancelByCustomer(user.id, id);
+  }
+
+  @Post('vendor/:orderId/accept')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
+  @ApiOperation({
+    summary:
+      'Vendor accepts their own lines on a cash-on-delivery order. The order is confirmed once every vendor has accepted.',
+  })
+  acceptOwnLines(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ): Promise<Order> {
+    return this.ordersService.acceptOwnLines(user.id, orderId);
+  }
+
+  @Post('vendor/:orderId/reject')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
+  @ApiOperation({
+    summary:
+      'Vendor rejects a cash-on-delivery order that contains only their lines. Mixed orders go to an admin.',
+  })
+  rejectOwnOrder(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() dto: RejectOwnOrderDto,
+  ): Promise<Order> {
+    return this.ordersService.rejectOwnOrder(user.id, orderId, dto.reason);
   }
 
   @Get('admin/:id')

@@ -7,7 +7,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
+import {
+  allVendorLinesAccepted,
+  isAwaitingVendorAcceptance,
+  linesOwnedBy,
+  onlyOwnedBy,
+} from '@/modules/orders/utils/vendor-acceptance.util';
 import { escapeLike } from '@/common/utils/escape-like.util';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { OrderListRow } from '@/modules/orders/interfaces/order-list-row.interface';
@@ -1118,6 +1124,103 @@ export class OrdersService {
         order.orderNumber,
       );
     }
+  }
+
+  /**
+   * Whether the customer may cancel this order now: the status allows it, and no line has been
+   * dispatched yet (a shipped line cannot be recalled by cancelling the order).
+   */
+  isCustomerCancelable(order: Order): boolean {
+    return (
+      CANCELLABLE_STATUSES.includes(order.status) &&
+      (order.items ?? []).every(
+        (line) => line.fulfillmentStatus !== OrderItemFulfillmentStatus.SHIPPED,
+      )
+    );
+  }
+
+  /** The customer cancels their own order. Someone else's order looks the same as a missing one. */
+  async cancelByCustomer(userId: string, orderId: string, note?: string): Promise<Order> {
+    const order = await this.ordersRepository.findOne({
+      where: { id: orderId, userId },
+      relations: ORDER_RELATIONS,
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+    if (!this.isCustomerCancelable(order)) {
+      throw new BadRequestException('This order can no longer be cancelled');
+    }
+    return this.updateStatus(orderId, OrderStatus.CANCELLED, userId, note ?? 'Cancelled by customer', true, false);
+  }
+
+  /**
+   * A vendor accepts their own lines on a cash-on-delivery order. The order moves to confirmed only
+   * once every vendor on it has accepted. Until then the order stays pending for the vendors who
+   * have not acted yet.
+   */
+  async acceptOwnLines(userId: string, orderId: string): Promise<Order> {
+    const vendorId = await this.vendorsService.getApprovedVendorIdForUser(userId);
+    await this.dataSource.transaction(async (em) => {
+      const order = await em.getRepository(Order).findOne({
+        where: { id: orderId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!order) {
+        throw new NotFoundException('Order not found');
+      }
+      const lines = await em.getRepository(OrderItem).find({ where: { orderId } });
+      if (linesOwnedBy(lines, vendorId).length === 0) {
+        throw new NotFoundException('Order not found');
+      }
+      if (!isAwaitingVendorAcceptance(order)) {
+        throw new BadRequestException('This order is not waiting for vendor acceptance');
+      }
+
+      await em.getRepository(OrderItem).update(
+        { orderId, vendorId, vendorAcceptedAt: IsNull() },
+        { vendorAcceptedAt: new Date() },
+      );
+      const refreshed = await em.getRepository(OrderItem).find({ where: { orderId } });
+      if (allVendorLinesAccepted(refreshed)) {
+        await this.applyStatusChange(
+          em,
+          orderId,
+          OrderStatus.CONFIRMED,
+          userId,
+          'Every vendor accepted their lines',
+          true,
+          false,
+        );
+      }
+    });
+    return this.findOrFail(orderId);
+  }
+
+  /**
+   * A vendor rejects a cash-on-delivery order. Only an order that contains nothing but this vendor's
+   * lines can be rejected this way, because cancelling a mixed order would also cancel other vendors'
+   * sales. Mixed orders go to an admin.
+   */
+  async rejectOwnOrder(userId: string, orderId: string, reason?: string): Promise<Order> {
+    const vendorId = await this.vendorsService.getApprovedVendorIdForUser(userId);
+    const order = await this.ordersRepository.findOne({
+      where: { id: orderId },
+      relations: ORDER_RELATIONS,
+    });
+    if (!order || linesOwnedBy(order.items, vendorId).length === 0) {
+      throw new NotFoundException('Order not found');
+    }
+    if (!isAwaitingVendorAcceptance(order)) {
+      throw new BadRequestException('This order is not waiting for vendor acceptance');
+    }
+    if (!onlyOwnedBy(order.items, vendorId)) {
+      throw new ConflictException(
+        'This order also has lines from other sellers. Ask an admin to cancel it.',
+      );
+    }
+    const note = reason?.trim() ? `Rejected by vendor: ${reason.trim()}` : 'Rejected by vendor';
+    return this.updateStatus(orderId, OrderStatus.CANCELLED, userId, note, true, false);
   }
 
   /** Status change from the admin dashboard. Orders with vendor lines follow the line rules. */
