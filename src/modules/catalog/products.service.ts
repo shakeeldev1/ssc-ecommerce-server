@@ -47,6 +47,7 @@ import {
 } from '@/modules/catalog/dto/list-products-query.dto';
 import { UpdateProductVariantDto } from '@/modules/catalog/dto/update-product-variant.dto';
 import { UpdateProductDto } from '@/modules/catalog/dto/update-product.dto';
+import { validateExternalImageUrl } from '@/common/utils/external-image-url.util';
 import { ProductImage } from '@/modules/catalog/entities/product-image.entity';
 import { ProductVariant } from '@/modules/catalog/entities/product-variant.entity';
 import { Product } from '@/modules/catalog/entities/product.entity';
@@ -331,6 +332,7 @@ export class ProductsService {
     await this.assertCanManage(product, actor);
 
     for (const image of product.images ?? []) {
+      if (!image.publicId) continue; // Link-only image: nothing to delete remotely.
       try {
         await this.mediaService.deleteImage(image.publicId);
       } catch {
@@ -866,6 +868,70 @@ export class ProductsService {
     });
   }
 
+  /**
+   * Adds a gallery image by pasted link. The link is validated and stored as given; the server
+   * does not fetch it, so no bytes are downloaded and no Cloudinary id exists for it.
+   */
+  async addImageFromUrl(
+    productId: string,
+    rawUrl: string,
+    actor: AuthenticatedUser,
+  ): Promise<ProductImage> {
+    const url = this.requireValidImageUrl(rawUrl);
+    const product = await this.findOrFail(productId);
+    await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
+
+    const existingCount = await this.imagesRepository.count({ where: { productId } });
+    return this.dataSource.transaction(async (em) => {
+      const image = await em.getRepository(ProductImage).save(
+        em.getRepository(ProductImage).create({
+          productId,
+          url,
+          publicId: null,
+          isPrimary: existingCount === 0,
+        }),
+      );
+      await this.sendForReapprovalIfApproved(em, product, actor, 'Image added by link');
+      return image;
+    });
+  }
+
+  /** Sets a variant's photo by pasted link. Any uploaded photo it replaces is removed from Cloudinary. */
+  async setVariantImageFromUrl(
+    productId: string,
+    variantId: string,
+    rawUrl: string,
+    actor: AuthenticatedUser,
+  ): Promise<ProductVariant> {
+    const url = this.requireValidImageUrl(rawUrl);
+    const product = await this.findOrFail(productId);
+    await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
+    const variant = await this.findVariantWithImageOrFail(productId, variantId);
+
+    const previousPublicId = variant.imagePublicId;
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(ProductVariant).update(variant.id, {
+        imageUrl: url,
+        imagePublicId: null,
+      });
+      await this.sendForReapprovalIfApproved(em, product, actor, 'Variant image set by link');
+    });
+    if (previousPublicId) {
+      await this.mediaService.deleteImage(previousPublicId).catch(() => undefined);
+    }
+    return this.findVariantOrFail(productId, variantId);
+  }
+
+  private requireValidImageUrl(raw: string): string {
+    const result = validateExternalImageUrl(raw);
+    if (!result.ok) {
+      throw new BadRequestException(result.message);
+    }
+    return result.url;
+  }
+
   /** Loads a variant including its Cloudinary id (hidden from normal reads) for replace and delete. */
   private async findVariantWithImageOrFail(
     productId: string,
@@ -923,9 +989,12 @@ export class ProductsService {
     await this.assertCanManage(product, actor);
     this.assertDirectEditAllowed(product, actor);
     const variant = await this.findVariantWithImageOrFail(productId, variantId);
-    if (!variant.imagePublicId) return;
+    if (!variant.imageUrl) return;
 
-    await this.mediaService.deleteImage(variant.imagePublicId);
+    // Link-based photos have no Cloudinary id, so only the link is cleared for them.
+    if (variant.imagePublicId) {
+      await this.mediaService.deleteImage(variant.imagePublicId);
+    }
     await this.dataSource.transaction(async (em) => {
       await em.getRepository(ProductVariant).update(variant.id, {
         imageUrl: null,
@@ -945,7 +1014,9 @@ export class ProductsService {
       throw new NotFoundException('Image not found for this product');
     }
 
-    await this.mediaService.deleteImage(image.publicId);
+    if (image.publicId) {
+      await this.mediaService.deleteImage(image.publicId);
+    }
     await this.dataSource.transaction(async (em) => {
       await em.getRepository(ProductImage).delete(imageId);
       await this.sendForReapprovalIfApproved(em, product, actor, 'Image removed');

@@ -26,6 +26,7 @@ import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Public } from '@/modules/auth/decorators/public.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
+import { AddImageUrlDto } from '@/modules/catalog/dto/add-image-url.dto';
 import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-variant.dto';
 import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
 import {
@@ -264,6 +265,33 @@ export class ProductsController {
       throw new BadRequestException('Image must be a JPEG, PNG or WEBP file');
     }
     return this.productsService.addImage(productId, file.buffer, user);
+  }
+
+  @ApiBearerAuth()
+  @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
+  @Post(':id/images/url')
+  @ApiOperation({ summary: 'Add a gallery image to a product by pasting an image link' })
+  addImageFromUrl(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) productId: string,
+    @Body() dto: AddImageUrlDto,
+  ): Promise<ProductImage> {
+    return this.productsService.addImageFromUrl(productId, dto.url, user);
+  }
+
+  @ApiBearerAuth()
+  @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
+  @Post(':id/variants/:variantId/image/url')
+  @ApiOperation({ summary: 'Set the optional photo of one variant by pasting an image link' })
+  setVariantImageFromUrl(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) productId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
+    @Body() dto: AddImageUrlDto,
+  ): Promise<ProductVariant> {
+    return this.productsService.setVariantImageFromUrl(productId, variantId, dto.url, user);
   }
 
   @ApiBearerAuth()

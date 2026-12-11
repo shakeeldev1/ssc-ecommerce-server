@@ -22,11 +22,13 @@ export class ProductImage {
   @JoinColumn({ name: 'product_id' })
   product: Product;
 
-  @Column({ type: 'varchar', length: 500 })
+  /** Shopper-facing link: a Cloudinary URL, or an external https image link the vendor pasted. */
+  @Column({ type: 'varchar', length: 2048 })
   url: string;
 
-  @Column({ type: 'varchar', length: 255, name: 'public_id' })
-  publicId: string;
+  /** Cloudinary id for uploaded images. Null for images added by link (deleting removes only the link). */
+  @Column({ type: 'varchar', length: 255, name: 'public_id', nullable: true })
+  publicId: string | null;
 
   @Column({ type: 'int', name: 'sort_order', default: 0 })
   sortOrder: number;
