@@ -34,6 +34,7 @@ export const validationSchema = Joi.object({
   // Unset = auto-detect from DB_HOST (on for managed hosts, off for
   // localhost/127.0.0.1). Set explicitly to force either way.
   DB_SSL: Joi.boolean().optional(),
+  DB_SSL_CA_PATH: Joi.string().optional(),
 
   // In production the secrets must be long and must not be the .env.example placeholder.
   JWT_ACCESS_SECRET: jwtSecret,

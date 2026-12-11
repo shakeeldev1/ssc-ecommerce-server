@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { Configuration } from '@/config/configuration';
+import { buildSslOptions } from './ssl-options';
 
 export const buildTypeOrmOptions = (
   configService: ConfigService<Configuration, true>,
@@ -24,7 +25,7 @@ export const buildTypeOrmOptions = (
     synchronize: database.synchronize,
     // Query logs can carry credential and token material as parameters, so they stay off in production.
     logging: isProduction ? false : database.logging,
-    ssl: database.ssl ? { rejectUnauthorized: true } : false,
+    ssl: buildSslOptions(database.ssl),
     entities: [__dirname + '/../modules/**/*.entity{.ts,.js}'],
     migrations: [__dirname + '/migrations/*{.ts,.js}'],
     migrationsTableName: 'migrations_history',

@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import * as dotenv from 'dotenv';
+import { buildSslOptions } from './ssl-options';
 
 dotenv.config();
 
@@ -21,7 +22,7 @@ export default new DataSource({
   database: process.env.DB_NAME ?? 'SS_db',
   synchronize: false,
   logging: process.env.DB_LOGGING === 'true',
-  ssl: useSsl ? { rejectUnauthorized: true } : false,
+  ssl: buildSslOptions(useSsl),
   entities: [__dirname + '/../modules/**/*.entity{.ts,.js}'],
   migrations: [__dirname + '/migrations/*{.ts,.js}'],
   migrationsTableName: 'migrations_history',
