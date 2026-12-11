@@ -3,10 +3,12 @@ import { NotificationEvent } from '@/modules/notifications/enums/notification-ev
 
 export interface NotificationMessage {
   channel: NotificationChannel;
-  /** Phone number or email address, depending on the channel. */
+  /** Email address the message goes to. */
   recipient: string;
   event: NotificationEvent;
+  subject: string;
+  /** Plain-text alternative. Never include card numbers, addresses or other personal details. */
   body: string;
-  /** Optional structured context (order number, tracking link, amount, …). */
-  data?: Record<string, unknown>;
+  /** HTML version of the same content. Every value in it is escaped by the renderer. */
+  html: string;
 }

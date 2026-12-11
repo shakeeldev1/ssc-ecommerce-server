@@ -153,8 +153,9 @@ describe('SmtpOtpProvider', () => {
     expect(sendMail).toHaveBeenCalledWith({
       from: 'SSC <mail@example.com>',
       to: 'student@example.com',
-      subject: 'Your SS verification code',
+      subject: 'Your SS Store verification code',
       text: expect.stringContaining('123456'),
+      html: expect.stringContaining('123456'),
     });
   });
 

@@ -6,6 +6,7 @@ import { BackgroundJobsService } from '@/modules/background-jobs/services/backgr
 import { InventoryService } from '@/modules/inventory/inventory.service';
 import { StockReservation } from '@/modules/inventory/entities/stock-reservation.entity';
 import { ReservationStatus } from '@/modules/inventory/enums/reservation-status.enum';
+import { NotificationsService } from '@/modules/notifications/notifications.service';
 
 /** Stock holds released per sweep. Remaining expired holds are picked up on the next minute. */
 const HOLD_SWEEP_BATCH = 500;
@@ -17,6 +18,7 @@ export class BackgroundJobsScheduler {
   constructor(
     private readonly jobs: BackgroundJobsService,
     private readonly inventory: InventoryService,
+    private readonly notifications: NotificationsService,
     @InjectRepository(StockReservation)
     private readonly reservations: Repository<StockReservation>,
   ) {}
@@ -26,6 +28,8 @@ export class BackgroundJobsScheduler {
   async tick(): Promise<void> {
     await this.jobs.processQueued(3);
     await this.sweepExpiredHolds();
+    // Retries emails that failed when first sent. Never throws, so a mail outage cannot stop the other jobs.
+    await this.notifications.dispatchPending(50).catch(() => undefined);
   }
 
   /**

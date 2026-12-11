@@ -125,10 +125,8 @@ export class CardActivationService {
       ipAddress,
     });
 
-    await this.notificationsService.cardActivated(
-      externalProfile.contactNumber ?? externalProfile.email,
-      normalized,
-    );
+    // Sent to the account's verified email only, after the activation has committed.
+    await this.notificationsService.cardActivated(user.id, normalized);
 
     return this.authService.issueTokensForUser(user);
   }

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { DataSource, EntityManager } from 'typeorm';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { ApprovalsService } from '@/modules/approvals/approvals.service';
+import { NotificationsService } from '@/modules/notifications/notifications.service';
 import { CommissionChannel } from '@/modules/commission/enums/commission-channel.enum';
 import {
   Refund,
@@ -32,6 +33,7 @@ export class RefundsService {
     private readonly dataSource: DataSource,
     private readonly approvals: ApprovalsService,
     private readonly auditLogService: AuditLogService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -88,6 +90,7 @@ export class RefundsService {
   }
 
   async approve(id: string, actorUserId: string): Promise<Refund> {
+    let becameApproved = false;
     await this.dataSource.transaction(async (em) => {
       const refund = await this.lockRefund(em, id);
       if (refund.status !== RefundStatus.REQUESTED) {
@@ -105,6 +108,7 @@ export class RefundsService {
           decidedAt: new Date(),
         });
       }
+      becameApproved = fullyApproved;
       await this.auditLogService.record(
         {
           actorUserId,
@@ -116,6 +120,10 @@ export class RefundsService {
         em,
       );
     });
+    // The customer hears about the refund only once it is fully approved, not on a first approval.
+    if (becameApproved) {
+      await this.notifications.refundApproved(id);
+    }
     return this.findOrFail(id);
   }
 
@@ -153,6 +161,7 @@ export class RefundsService {
         em,
       );
     });
+    await this.notifications.refundPaid(id);
     return this.findOrFail(id);
   }
 

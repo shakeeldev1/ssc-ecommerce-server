@@ -200,13 +200,17 @@ export class OrdersService {
     // Sends the commission events this checkout queued (design 16.2). Best effort: pending events are retried.
     await this.commissionOutbox.dispatchAfterCommit();
 
-    await this.notificationsService.orderConfirmation(
-      order.shippingAddress.phone,
-      order.orderNumber,
-      order.totalAmount,
+    // Emails go out only after the order has committed. A failed email never fails checkout.
+    const placed = await this.findOrFail(order.id);
+    await this.notificationsService.orderPlaced(order.id);
+    const vendorIds = Array.from(
+      new Set(placed.items.map((item) => item.vendorId).filter((id): id is string => !!id)),
     );
+    for (const vendorId of vendorIds) {
+      await this.notificationsService.vendorOrderReceived(order.id, vendorId);
+    }
 
-    return this.findOrFail(order.id);
+    return placed;
   }
 
   /**
@@ -866,13 +870,9 @@ export class OrdersService {
       return true;
     });
 
-    // The dispatch text goes out only after the change has committed.
+    // The dispatch email goes out only after the change has committed.
     if (shipped) {
-      const order = await this.findOrFail(orderId);
-      await this.notificationsService.orderDispatched(
-        order.shippingAddress.phone,
-        order.orderNumber,
-      );
+      await this.notificationsService.orderDispatched(orderId);
     }
   }
 
@@ -1116,13 +1116,9 @@ export class OrdersService {
       return (steps[order.status] ?? []).length > 0;
     });
 
-    // The message goes out only after the change has committed.
+    // The delivery email goes out only after the change has committed.
     if (delivered) {
-      const order = await this.findOrFail(orderId);
-      await this.notificationsService.orderDelivered(
-        order.shippingAddress.phone,
-        order.orderNumber,
-      );
+      await this.notificationsService.orderDelivered(orderId);
     }
   }
 
@@ -1194,6 +1190,7 @@ export class OrdersService {
         );
       }
     });
+    await this.notificationsService.orderAcceptedByVendor(orderId, vendorId);
     return this.findOrFail(orderId);
   }
 
@@ -1241,7 +1238,7 @@ export class OrdersService {
     restock = true,
     enforceLineRules = false,
   ): Promise<Order> {
-    const order = await this.dataSource.transaction((em) =>
+    await this.dataSource.transaction((em) =>
       this.applyStatusChange(em, orderId, nextStatus, actorUserId, note, restock, enforceLineRules),
     );
 
@@ -1250,12 +1247,13 @@ export class OrdersService {
       await this.commissionOutbox.dispatchAfterCommit();
     }
 
-    // Notifications go out only after the change has committed.
-    const recipient = order.shippingAddress.phone;
+    // Emails go out only after the change has committed. Cancels cover customer, vendor and admin cancels.
     if (nextStatus === OrderStatus.SHIPPED) {
-      await this.notificationsService.orderDispatched(recipient, order.orderNumber);
+      await this.notificationsService.orderDispatched(orderId);
     } else if (nextStatus === OrderStatus.DELIVERED) {
-      await this.notificationsService.orderDelivered(recipient, order.orderNumber);
+      await this.notificationsService.orderDelivered(orderId);
+    } else if (nextStatus === OrderStatus.CANCELLED) {
+      await this.notificationsService.orderCancelled(orderId);
     }
 
     return this.findOrFail(orderId);

@@ -85,7 +85,12 @@ describe('BackgroundJobsScheduler', () => {
       }),
     };
     const reservations = { find: vi.fn(async () => expired) };
-    const scheduler = new BackgroundJobsScheduler(jobs as never, inventory as never, reservations as never);
+    const scheduler = new BackgroundJobsScheduler(
+      jobs as never,
+      inventory as never,
+      { dispatchPending: vi.fn().mockResolvedValue({ sent: 0, failed: 0 }) } as never,
+      reservations as never,
+    );
     return { scheduler, jobs, inventory, reservations };
   };
 

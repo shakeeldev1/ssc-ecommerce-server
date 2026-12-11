@@ -101,6 +101,7 @@ const buildHarness = (order: ReturnType<typeof buildOrder>): Harness => {
     findOrFail: () => Promise.resolve(order),
     updateStatus,
     applyStatusChange,
+    notificationsService: { orderAcceptedByVendor: vi.fn(() => Promise.resolve()) },
   };
   const service = Object.assign(Object.create(OrdersService.prototype), stub) as OrdersService;
   return { service, lookup, updateStatus, applyStatusChange };

@@ -1,4 +1,5 @@
-import { EmailConfig } from '@/config/configuration';
+import { BrandConfig, EmailConfig } from '@/config/configuration';
+import { fallbackOtpBrand } from '@/modules/notifications/otp-email-template';
 import { ConsoleOtpProvider } from '@/modules/otp/providers/console-otp.provider';
 import { OtpProvider } from '@/modules/otp/providers/otp-provider.interface';
 import { ResendOtpProvider } from '@/modules/otp/providers/resend-otp.provider';
@@ -8,12 +9,16 @@ import { SmtpOtpProvider } from '@/modules/otp/providers/smtp-otp.provider';
  * Chooses how verification codes are delivered. Production must use a real provider: a console
  * provider there would write live codes to logs and never reach the user, so startup fails instead.
  */
-export const createOtpProvider = (email: EmailConfig, environment: string): OtpProvider => {
+export const createOtpProvider = (
+  email: EmailConfig,
+  environment: string,
+  brand: BrandConfig = fallbackOtpBrand,
+): OtpProvider => {
   if (email.provider === 'resend') {
     if (!email.apiKey || !email.from) {
       throw new Error('EMAIL_PROVIDER=resend requires EMAIL_API_KEY and EMAIL_FROM to be set');
     }
-    return new ResendOtpProvider(email.apiKey, email.from);
+    return new ResendOtpProvider(email.apiKey, email.from, undefined, brand);
   }
 
   if (email.provider === 'smtp') {
@@ -29,6 +34,8 @@ export const createOtpProvider = (email: EmailConfig, environment: string): OtpP
       email.smtpUser,
       email.smtpPassword,
       email.from,
+      undefined,
+      brand,
     );
   }
 

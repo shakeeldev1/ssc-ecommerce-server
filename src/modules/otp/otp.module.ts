@@ -20,6 +20,7 @@ import { OTP_PROVIDER } from '@/modules/otp/providers/otp-provider.interface';
         createOtpProvider(
           config.get('email', { infer: true }),
           config.get('app', { infer: true }).env,
+          config.get('brand', { infer: true }),
         ),
     },
   ],

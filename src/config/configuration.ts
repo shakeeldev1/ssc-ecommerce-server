@@ -108,6 +108,18 @@ export interface Configuration {
   commission: CommissionConfig;
   money: MoneyConfig;
   tax: TaxConfig;
+  /** Store identity used in customer emails: name, storefront link, and footer contact details. */
+  brand: BrandConfig;
+}
+
+export interface BrandConfig {
+  storeName: string;
+  /** Storefront base URL for links in emails. Defaults to the first CORS origin when FRONTEND_URL is not set. */
+  frontendUrl: string;
+  /** Shown in email footers when set. */
+  supportEmail: string;
+  /** Postal address shown in email footers when set. */
+  supportAddress: string;
 }
 
 // Managed Postgres providers (Neon, RDS, etc.) require SSL; only plain local
@@ -189,6 +201,14 @@ export default (): Configuration => ({
   },
   commission: {
     holdWindowDays: parseInt(process.env.COMMISSION_HOLD_WINDOW_DAYS ?? '7', 10),
+  },
+  brand: {
+    storeName: 'SS Store',
+    frontendUrl: (
+      process.env.FRONTEND_URL?.trim() || (process.env.CORS_ORIGIN ?? 'http://localhost:5173').split(',')[0].trim()
+    ).replace(/\/+$/, ''),
+    supportEmail: process.env.SUPPORT_EMAIL?.trim() ?? '',
+    supportAddress: process.env.STORE_ADDRESS?.trim() ?? '',
   },
   money: {
     secondApprovalThresholdPkr: parseFloat(process.env.MONEY_SECOND_APPROVAL_THRESHOLD_PKR ?? '50000'),

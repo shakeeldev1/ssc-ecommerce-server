@@ -1,32 +1,18 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { OtpPurpose } from '@/modules/otp/enums/otp-purpose.enum';
 import { OtpProvider } from '@/modules/otp/providers/otp-provider.interface';
+import type { BrandConfig } from '@/config/configuration';
+import {
+  fallbackOtpBrand,
+  isOtpEmailPurpose,
+  renderOtpEmail,
+} from '@/modules/notifications/otp-email-template';
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const REQUEST_TIMEOUT_MS = 10_000;
 const CODE_LIFETIME_MINUTES = 5;
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
-
-/** Subject and body for each purpose. The code is included, but never logged anywhere. */
-const messageFor = (code: string, purpose: OtpPurpose): { subject: string; text: string } => {
-  const expiry = `It expires in ${CODE_LIFETIME_MINUTES} minutes.`;
-  const ignore = 'If you did not ask for this, you can ignore this email.';
-  switch (purpose) {
-    case OtpPurpose.EMAIL_VERIFICATION:
-      return {
-        subject: 'Your SS verification code',
-        text: `Your verification code is ${code}. ${expiry}\n\n${ignore}`,
-      };
-    case OtpPurpose.PASSWORD_RESET:
-      return {
-        subject: 'Reset your SS password',
-        text: `Your password reset code is ${code}. ${expiry}\n\n${ignore}`,
-      };
-    default:
-      throw new ServiceUnavailableException('This code type cannot be sent by email');
-  }
-};
 
 /**
  * Sends OTP codes by email through the Resend HTTP API. Failures surface as 503 with a generic
@@ -39,14 +25,22 @@ export class ResendOtpProvider implements OtpProvider {
     private readonly apiKey: string,
     private readonly from: string,
     private readonly fetchImpl: Fetch = (input, init) => fetch(input, init),
+    private readonly brand: BrandConfig = fallbackOtpBrand,
   ) {}
 
   async send(identifier: string, code: string, purpose: OtpPurpose): Promise<void> {
     if (!identifier.includes('@')) {
       throw new ServiceUnavailableException('Verification codes can only be sent to an email address');
     }
+    if (!isOtpEmailPurpose(purpose)) {
+      throw new ServiceUnavailableException('This code type cannot be sent by email');
+    }
 
-    const { subject, text } = messageFor(code, purpose);
+    const { subject, body, html } = renderOtpEmail(purpose, code, CODE_LIFETIME_MINUTES, {
+      brand: this.brand,
+      firstName: null,
+      sentAt: new Date(),
+    });
     let response: Response;
     try {
       response = await this.fetchImpl(RESEND_ENDPOINT, {
@@ -55,7 +49,7 @@ export class ResendOtpProvider implements OtpProvider {
           Authorization: `Bearer ${this.apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ from: this.from, to: [identifier], subject, text }),
+        body: JSON.stringify({ from: this.from, to: [identifier], subject, text: body, html }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
