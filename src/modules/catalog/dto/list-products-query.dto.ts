@@ -175,3 +175,26 @@ export interface ProductAdminCounts {
   active: number;
   inactive: number;
 }
+
+/** One attribute combination that more than one variant of the same product uses. */
+export interface DuplicateVariantGroup {
+  productId: string;
+  productName: string;
+  /** Normalised signature, e.g. "color=red|size=m". */
+  attributes: string;
+  variants: {
+    id: string;
+    sku: string;
+    attributes: Record<string, string>;
+    isActive: boolean;
+    availableQuantity: number;
+    /** Order lines (retail and wholesale) that reference this variant. */
+    orderItemCount: number;
+  }[];
+}
+
+/** Read-only report of duplicate variants (admin). */
+export interface DuplicateVariantReport {
+  groups: DuplicateVariantGroup[];
+  total: number;
+}

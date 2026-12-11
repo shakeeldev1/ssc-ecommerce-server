@@ -203,6 +203,31 @@ export class OrdersService {
     return this.findOrFail(order.id);
   }
 
+  /**
+   * Reserves a cart line's stock. A shortfall names the product and its options, so the shopper knows
+   * which line to reduce; the surrounding transaction rolls back as before.
+   */
+  private async reserveOrExplain(
+    item: {
+      productVariantId: string;
+      quantity: number;
+      productVariant: { sku: string; attributes: Record<string, string>; product?: { name: string } | null };
+    },
+    em: EntityManager,
+  ) {
+    try {
+      return await this.inventoryService.reserveForLine(item.productVariantId, item.quantity, em);
+    } catch (error) {
+      if (!(error instanceof BadRequestException)) throw error;
+      const name = item.productVariant.product?.name ?? item.productVariant.sku;
+      const options = Object.values(item.productVariant.attributes ?? {}).join(' / ');
+      const label = options ? `${name} (${options})` : name;
+      throw new BadRequestException(
+        `Not enough stock for ${label}. Please reduce its quantity in your cart.`,
+      );
+    }
+  }
+
   /** All writes for a checkout go through `em`, so a failure part-way leaves no order and no stock change. */
   private async placeOrder(
     em: EntityManager,
@@ -323,11 +348,7 @@ export class OrdersService {
     // Each line is filled from the branch that holds it; the branch is kept on the order line.
     const lineBranchIds = new Map<string, string | null>();
     for (const item of cart.items) {
-      const reservation = await this.inventoryService.reserveForLine(
-        item.productVariantId,
-        item.quantity,
-        em,
-      );
+      const reservation = await this.reserveOrExplain(item, em);
       await this.inventoryService.consumeReservation(reservation.id, em);
       lineBranchIds.set(item.id, reservation.branchId);
     }

@@ -39,6 +39,8 @@ import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
 import {
   ListMyProductsQueryDto,
   ListProductsQueryDto,
+  DuplicateVariantGroup,
+  DuplicateVariantReport,
   ProductAdminCounts,
   ProductOwnership,
   SortOption,
@@ -59,6 +61,12 @@ import { UserRole } from '@/modules/users/enums/user-role.enum';
 import { VendorsService } from '@/modules/vendors/vendors.service';
 import { VendorBranchesService } from '@/modules/vendors/vendor-branches.service';
 import { withStockSummary } from '@/modules/catalog/utils/storefront-product.util';
+import {
+  attributeSignature,
+  canonicaliseAttributes,
+  findDuplicateAttributeVariant,
+  variantAttributeProblem,
+} from '@/modules/catalog/utils/variant-attributes.util';
 import { RatingStats, ReviewsService } from '@/modules/reviews/reviews.service';
 
 const PRODUCT_RELATIONS = {
@@ -564,6 +572,76 @@ export class ProductsService {
     return { items: items.map(withStockSummary), total, page, limit };
   }
 
+  /**
+   * Read-only report of variants that share a product and an attribute combination (after the same
+   * normalisation the create/update guard uses). Nothing is changed: the vendor or admin fixes them in
+   * the existing edit screens. Order-line counts show whether a variant has already been sold.
+   */
+  async duplicateVariantReport(): Promise<DuplicateVariantReport> {
+    const rows: {
+      id: string;
+      product_id: string;
+      product_name: string;
+      sku: string;
+      attributes: Record<string, string>;
+      is_active: boolean;
+      signature: string;
+      available_quantity: number;
+      order_item_count: number;
+    }[] = await this.productsRepository.query(
+      `WITH sig AS (
+         SELECT v.id, v.product_id, v.sku, v.attributes, v.is_active,
+                COALESCE((
+                  SELECT string_agg(part, '|' ORDER BY part)
+                    FROM (
+                      SELECT lower(trim(regexp_replace(k, '\\s+', ' ', 'g')))
+                             || '=' || lower(trim(regexp_replace(val, '\\s+', ' ', 'g'))) AS part
+                        FROM jsonb_each_text(v.attributes) AS a(k, val)
+                    ) parts
+                ), '') AS signature
+           FROM product_variants v
+       ),
+       dup AS (
+         SELECT product_id, signature FROM sig GROUP BY product_id, signature HAVING COUNT(*) > 1
+       )
+       SELECT s.id, s.product_id, p.name AS product_name, s.sku, s.attributes, s.is_active, s.signature,
+              COALESCE((SELECT SUM(i.available_quantity) FROM inventories i
+                         WHERE i.product_variant_id = s.id), 0)::int AS available_quantity,
+              ((SELECT COUNT(*) FROM order_items oi WHERE oi.product_variant_id = s.id)
+               + (SELECT COUNT(*) FROM wholesale_order_items wi WHERE wi.product_variant_id = s.id))::int
+                AS order_item_count
+         FROM sig s
+         JOIN dup d ON d.product_id = s.product_id AND d.signature = s.signature
+         JOIN products p ON p.id = s.product_id
+        ORDER BY p.name, s.product_id, s.signature, s.sku`,
+    );
+
+    const groups = new Map<string, DuplicateVariantGroup>();
+    for (const row of rows) {
+      const key = `${row.product_id}|${row.signature}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = {
+          productId: row.product_id,
+          productName: row.product_name,
+          attributes: row.signature,
+          variants: [],
+        };
+        groups.set(key, group);
+      }
+      group.variants.push({
+        id: row.id,
+        sku: row.sku,
+        attributes: row.attributes,
+        isActive: row.is_active,
+        availableQuantity: row.available_quantity,
+        orderItemCount: row.order_item_count,
+      });
+    }
+    const list = [...groups.values()];
+    return { groups: list, total: list.length };
+  }
+
   /** Product counts for the admin approval and status tabs, computed in SQL. */
   async adminCounts(): Promise<ProductAdminCounts> {
     const rows: { approval_status: ProductApprovalStatus; is_active: boolean; count: number }[] =
@@ -636,6 +714,26 @@ export class ProductsService {
     return { ...product, rejectionReason: null, vendor: null };
   }
 
+  /**
+   * Two variants of one product with the same attribute values would show shoppers two identical
+   * options, and only one of them could ever be chosen. Rejected here, ignoring case and spacing.
+   */
+  private async assertUniqueAttributes(
+    productId: string,
+    attributes: Record<string, string>,
+    excludeVariantId?: string,
+  ): Promise<void> {
+    const siblings = await this.variantsRepository.find({
+      where: { productId },
+      select: { id: true, attributes: true },
+    });
+    if (findDuplicateAttributeVariant(siblings, attributes, excludeVariantId)) {
+      throw new ConflictException(
+        'Another variant of this product already has these attribute values. Change an attribute so each variant is distinct.',
+      );
+    }
+  }
+
   async createVariant(
     productId: string,
     dto: CreateProductVariantDto,
@@ -644,12 +742,16 @@ export class ProductsService {
     const product = await this.findOrFail(productId);
     await this.assertCanManage(product, actor);
     this.assertDirectEditAllowed(product, actor);
+    const problem = variantAttributeProblem(dto.attributes);
+    if (problem) throw new BadRequestException(problem);
+    const attributes = canonicaliseAttributes(dto.attributes);
+    await this.assertUniqueAttributes(productId, attributes);
 
     const variant = await this.variantsRepository.save(
       this.variantsRepository.create({
         productId,
         sku: dto.sku,
-        attributes: dto.attributes ?? {},
+        attributes,
         price: dto.price,
         compareAtPrice: dto.compareAtPrice ?? null,
         isWholesaleEligible: dto.isWholesaleEligible ?? false,
@@ -677,12 +779,26 @@ export class ProductsService {
     this.assertDirectEditAllowed(product, actor);
 
     const variant = await this.findVariantOrFail(productId, variantId);
+    // Attributes are checked only when they actually change, so an existing free-text name that
+    // was saved before the rule still lets the vendor change its price or stock.
+    let patch: UpdateProductVariantDto = dto;
+    if (dto.attributes !== undefined) {
+      const attributes = canonicaliseAttributes(dto.attributes);
+      const changed =
+        attributeSignature(attributes) !== attributeSignature(variant.attributes);
+      if (changed) {
+        const problem = variantAttributeProblem(dto.attributes);
+        if (problem) throw new BadRequestException(problem);
+      }
+      await this.assertUniqueAttributes(productId, attributes, variant.id);
+      patch = { ...dto, attributes };
+    }
     const threshold = this.configService.get('catalog', {
       infer: true,
     }).priceChangeReapprovalPercent;
 
     await this.dataSource.transaction(async (em) => {
-      await em.getRepository(ProductVariant).update(variant.id, dto);
+      await em.getRepository(ProductVariant).update(variant.id, patch);
       await this.refreshMinPrice(em, productId);
 
       const priceChanged =
@@ -747,6 +863,75 @@ export class ProductsService {
       );
       await this.sendForReapprovalIfApproved(em, product, actor, 'Image added');
       return image;
+    });
+  }
+
+  /** Loads a variant including its Cloudinary id (hidden from normal reads) for replace and delete. */
+  private async findVariantWithImageOrFail(
+    productId: string,
+    variantId: string,
+  ): Promise<ProductVariant> {
+    const variant = await this.variantsRepository
+      .createQueryBuilder('v')
+      .addSelect('v.imagePublicId')
+      .where('v.id = :id', { id: variantId })
+      .getOne();
+    if (!variant) {
+      throw new NotFoundException('Product variant not found');
+    }
+    if (variant.productId !== productId) {
+      throw new ForbiddenException('This variant does not belong to the given product');
+    }
+    return variant;
+  }
+
+  /** Sets or replaces the optional photo for one variant. The old Cloudinary file is removed after the swap. */
+  async setVariantImage(
+    productId: string,
+    variantId: string,
+    fileBuffer: Buffer,
+    actor: AuthenticatedUser,
+  ): Promise<ProductVariant> {
+    const product = await this.findOrFail(productId);
+    await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
+    const variant = await this.findVariantWithImageOrFail(productId, variantId);
+
+    const uploaded = await this.mediaService.uploadImage(fileBuffer, 'variant-images');
+    const previousPublicId = variant.imagePublicId;
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(ProductVariant).update(variant.id, {
+        imageUrl: uploaded.url,
+        imagePublicId: uploaded.publicId,
+      });
+      await this.sendForReapprovalIfApproved(em, product, actor, 'Variant image changed');
+    });
+    // The record already points at the new file, so a failed delete only leaves an unused file behind.
+    if (previousPublicId) {
+      await this.mediaService.deleteImage(previousPublicId).catch(() => undefined);
+    }
+    return this.findVariantOrFail(productId, variantId);
+  }
+
+  /** Removes a variant's photo. The variant then falls back to the product gallery. */
+  async removeVariantImage(
+    productId: string,
+    variantId: string,
+    actor: AuthenticatedUser,
+  ): Promise<void> {
+    const product = await this.findOrFail(productId);
+    await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
+    const variant = await this.findVariantWithImageOrFail(productId, variantId);
+    if (!variant.imagePublicId) return;
+
+    await this.mediaService.deleteImage(variant.imagePublicId);
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(ProductVariant).update(variant.id, {
+        imageUrl: null,
+        imagePublicId: null,
+      });
+      await this.sendForReapprovalIfApproved(em, product, actor, 'Variant image removed');
     });
   }
 

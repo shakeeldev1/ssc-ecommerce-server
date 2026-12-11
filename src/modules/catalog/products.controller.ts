@@ -31,6 +31,7 @@ import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
 import {
   ListMyProductsQueryDto,
   ListProductsQueryDto,
+  DuplicateVariantReport,
   ProductAdminCounts,
 } from '@/modules/catalog/dto/list-products-query.dto';
 import { UpdateProductApprovalDto } from '@/modules/catalog/dto/update-product-approval.dto';
@@ -93,6 +94,59 @@ export class ProductsController {
   @ApiOperation({ summary: 'Admin: product counts by approval and active state (SQL)' })
   adminCounts(): Promise<ProductAdminCounts> {
     return this.productsService.adminCounts();
+  }
+
+  @ApiBearerAuth()
+  @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
+  @Post(':id/variants/:variantId/image')
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Set or replace the optional photo of one variant' })
+  @UseInterceptors(
+    FileInterceptor('image', {
+      storage: memoryStorage(),
+      limits: { fileSize: MAX_IMAGE_SIZE_BYTES },
+    }),
+  )
+  async setVariantImage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) productId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
+    @UploadedFile() file?: Express.Multer.File,
+  ): Promise<ProductVariant> {
+    if (!file) {
+      throw new BadRequestException('An "image" file is required');
+    }
+    if (!ALLOWED_IMAGE_MIME_TYPES.includes(file.mimetype)) {
+      throw new BadRequestException('Image must be a JPEG, PNG or WEBP file');
+    }
+    return this.productsService.setVariantImage(productId, variantId, file.buffer, user);
+  }
+
+  @ApiBearerAuth()
+  @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
+  @Delete(':id/variants/:variantId/image')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove the photo of one variant (it falls back to the product gallery)' })
+  removeVariantImage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) productId: string,
+    @Param('variantId', ParseUUIDPipe) variantId: string,
+  ): Promise<void> {
+    return this.productsService.removeVariantImage(productId, variantId, user);
+  }
+
+  // Read-only. Declared before admin/:id so the literal path is not read as an id.
+  @Get('admin/duplicate-variants')
+  @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.PRODUCTS)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Admin: variants of one product that share an attribute combination (read-only)',
+  })
+  duplicateVariants(): Promise<DuplicateVariantReport> {
+    return this.productsService.duplicateVariantReport();
   }
 
   @Get('admin/:id')

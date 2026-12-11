@@ -55,6 +55,14 @@ export class ProductVariant {
   @Column({ type: 'boolean', name: 'is_active', default: true })
   isActive: boolean;
 
+  /** Optional photo for this variant. When null, the product gallery is shown instead. */
+  @Column({ type: 'varchar', length: 500, name: 'image_url', nullable: true })
+  imageUrl: string | null;
+
+  /** Cloudinary id, kept only so the image can be replaced or deleted; never sent to shoppers. */
+  @Column({ type: 'varchar', length: 255, name: 'image_public_id', nullable: true, select: false })
+  imagePublicId: string | null;
+
   /** Whether wholesale buyers can RFQ/bulk-order this variant at all. */
   @Index()
   @Column({ type: 'boolean', name: 'is_wholesale_eligible', default: false })
