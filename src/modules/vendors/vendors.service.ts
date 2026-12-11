@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { consentRecord } from '@/common/legal/legal-consent';
 import {
   BadRequestException,
@@ -22,6 +23,11 @@ import { User } from '@/modules/users/entities/user.entity';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 import { UserStatus } from '@/modules/users/enums/user-status.enum';
 import { UsersService } from '@/modules/users/users.service';
+import type {
+  VendorBankChange,
+  VendorBankDetails,
+} from '@/modules/vendors/interfaces/vendor-bank-change.interface';
+import { isBankChangePending, resolveBankChange } from '@/modules/vendors/utils/bank-change.util';
 import { ApplyVendorDto } from '@/modules/vendors/dto/apply-vendor.dto';
 import { UpdateVendorProfileDto } from '@/modules/vendors/dto/update-vendor-profile.dto';
 import { VendorApplicationResponseDto } from '@/modules/vendors/dto/vendor-application-response.dto';
@@ -35,6 +41,51 @@ import {
 } from '@/modules/vendors/enums/vendor-status.enum';
 
 const BCRYPT_SALT_ROUNDS = 10;
+
+interface BankChangeRow {
+  id: string;
+  business_name: string;
+  bank_account_name: string;
+  bank_account_number: string;
+  bank_name: string;
+  bank_change_pending: VendorBankChange;
+}
+
+export interface BankChangeView {
+  changeId: string;
+  vendorId: string;
+  businessName: string;
+  status: VendorBankChange['status'];
+  current: VendorBankDetails;
+  proposed: VendorBankDetails;
+  requestedBy: string;
+  requestedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  rejectionReason: string | null;
+}
+
+const toBankChangeView = (row: BankChangeRow): BankChangeView => ({
+  changeId: row.bank_change_pending.id,
+  vendorId: row.id,
+  businessName: row.business_name,
+  status: row.bank_change_pending.status,
+  current: {
+    bankAccountName: row.bank_account_name,
+    bankAccountNumber: row.bank_account_number,
+    bankName: row.bank_name,
+  },
+  proposed: {
+    bankAccountName: row.bank_change_pending.bankAccountName,
+    bankAccountNumber: row.bank_change_pending.bankAccountNumber,
+    bankName: row.bank_change_pending.bankName,
+  },
+  requestedBy: row.bank_change_pending.requestedBy,
+  requestedAt: row.bank_change_pending.requestedAt,
+  decidedBy: row.bank_change_pending.decidedBy ?? null,
+  decidedAt: row.bank_change_pending.decidedAt ?? null,
+  rejectionReason: row.bank_change_pending.rejectionReason ?? null,
+});
 
 @Injectable()
 export class VendorsService {

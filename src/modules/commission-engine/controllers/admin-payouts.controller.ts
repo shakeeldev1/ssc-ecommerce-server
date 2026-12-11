@@ -39,6 +39,16 @@ export class AdminPayoutsController {
     return this.payouts.approve(id, user.id);
   }
 
+  /** M4: the second approval for a payout above the threshold. Must be a different admin from the first. */
+  @Post('payout-requests/:id/second-approve')
+  @ApiOperation({ summary: 'Second approval for a payout above the threshold (a different admin)' })
+  secondApprove(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<PayoutRequestView> {
+    return this.payouts.secondApprove(id, user.id);
+  }
+
   @Post('payout-requests/:id/reject')
   @HttpCode(HttpStatus.OK)
   reject(

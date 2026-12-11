@@ -7,6 +7,8 @@ import {
 import { DataSource, EntityManager } from 'typeorm';
 import { roundMoney } from '@/common/money/round-money';
 import { amountForReturn } from '@/modules/returns/utils/partial-return.util';
+import type { VendorBankChange } from '@/modules/vendors/interfaces/vendor-bank-change.interface';
+import { isBankChangePending } from '@/modules/vendors/utils/bank-change.util';
 import { CommissionPayoutRequest } from '../entities/commission-payout-request.entity';
 import type { PayoutRequestStatus } from '../entities/commission-payout-request.entity';
 import { VendorPayableAdjustment } from '../entities/vendor-payable-adjustment.entity';
@@ -185,7 +187,16 @@ export class VendorCommissionService {
     return this.dataSource.transaction(async (em) => {
       const vendorId = await this.vendorIdFor(userId, em);
       // Serialises concurrent requests from the same vendor.
-      await em.query('SELECT id FROM vendors WHERE id = $1 FOR UPDATE', [vendorId]);
+      const [vendorRow]: { bank_change_pending: { status: string } | null }[] = await em.query(
+        'SELECT bank_change_pending FROM vendors WHERE id = $1 FOR UPDATE',
+        [vendorId],
+      );
+      // M3: money does not go to new bank details until an admin has approved them.
+      if (isBankChangePending(vendorRow?.bank_change_pending as VendorBankChange | null)) {
+        throw new ConflictException(
+          'Your bank details are waiting for admin approval. Payout requests pause until it is decided.',
+        );
+      }
 
       // Locks the lines it selects, so a return committing at the same time waits or is seen first.
       const items: { id: string; amount: string }[] = await em.query(

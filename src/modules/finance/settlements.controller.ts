@@ -54,4 +54,24 @@ export class SettlementsController {
   ): Promise<SettlementStatement> {
     return this.settlementsService.markPaid(id, user.id);
   }
+
+  @Post(':id/approve')
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'First approval for a settlement statement (the generator cannot approve it)' })
+  approve(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<SettlementStatement> {
+    return this.settlementsService.approve(id, user.id);
+  }
+
+  @Post(':id/second-approve')
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Second approval for a settlement statement (a different admin from the first)' })
+  secondApprove(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<SettlementStatement> {
+    return this.settlementsService.secondApprove(id, user.id);
+  }
 }

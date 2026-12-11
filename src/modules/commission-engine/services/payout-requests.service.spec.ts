@@ -1,12 +1,24 @@
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { PayoutRequestStatus } from '../entities/commission-payout-request.entity';
+import { MoneyApproval } from '@/modules/approvals/entities/money-approval.entity';
 import { PayoutRequestsService } from './payout-requests.service';
 
 const REQUEST_ID = '44444444-4444-4444-8444-444444444444';
 
 /** The lines mark-paid pays (rows returned by its RETURNING clauses). Defaults to one 1,125 line. */
-const buildService = (status: PayoutRequestStatus, paidLines: { amount: string }[] = [{ amount: '1125' }]) => {
+/** The approval row state the stub reports. `null` means no approval row exists yet. */
+interface ApprovalFixture {
+  row?: { firstApprovedBy: string | null; requiresSecond: boolean } | null;
+  fullyAfterApprove?: boolean;
+  fullyApprovedForPaid?: boolean;
+}
+
+const buildService = (
+  status: PayoutRequestStatus,
+  paidLines: { amount: string }[] = [{ amount: '1125' }],
+  approval: ApprovalFixture = {},
+) => {
   const request = {
     id: REQUEST_ID,
     beneficiaryType: 'vendor',
@@ -33,12 +45,23 @@ const buildService = (status: PayoutRequestStatus, paidLines: { amount: string }
     save: vi.fn(async (row: unknown) => row),
     find: vi.fn(async () => []),
   };
-  const em = { query, getRepository: vi.fn(() => repository) };
+  const approvalRow = approval.row === undefined ? null : approval.row;
+  const approvalRepository = { findOne: vi.fn(async () => approvalRow) };
+  const em = {
+    query,
+    getRepository: vi.fn((entity: unknown) => (entity === MoneyApproval ? approvalRepository : repository)),
+  };
   const dataSource = {
     transaction: async (cb: (manager: typeof em) => unknown) => cb(em),
     getRepository: vi.fn(() => repository),
   };
-  return { service: new PayoutRequestsService(dataSource as never), query, repository };
+  const approvals = {
+    open: vi.fn(async () => ({ firstApprovedBy: null })),
+    approve: vi.fn(async () => ({ approval: {}, fullyApproved: approval.fullyAfterApprove ?? true })),
+    isFullyApproved: vi.fn(async () => approval.fullyApprovedForPaid ?? true),
+  };
+  const service = new PayoutRequestsService(dataSource as never, approvals as never);
+  return { service, query, repository, approvals };
 };
 
 describe('PayoutRequestsService transitions', () => {
@@ -92,6 +115,40 @@ describe('PayoutRequestsService transitions', () => {
   it('refuses to mark paid a payout that was never approved', async () => {
     const { service } = buildService('requested');
     await expect(service.markPaid(REQUEST_ID, 'admin-1', 'REF', null)).rejects.toThrow(BadRequestException);
+  });
+
+  it('a first approval above the threshold leaves the request requested until a second approval', async () => {
+    const { service } = buildService('requested', undefined, { fullyAfterApprove: false });
+    const view = await service.approve(REQUEST_ID, 'admin-1');
+    expect(view.status).toBe('requested');
+  });
+
+  it('refuses a second approval until a first approval is recorded', async () => {
+    const { service, approvals } = buildService('requested', undefined, {
+      row: { firstApprovedBy: null, requiresSecond: true },
+      fullyAfterApprove: true,
+    });
+    await expect(service.secondApprove(REQUEST_ID, 'admin-2')).rejects.toThrow(BadRequestException);
+    expect(approvals.approve).not.toHaveBeenCalled();
+  });
+
+  it('a second approval by a different admin completes the payout approval', async () => {
+    const { service, approvals } = buildService('requested', undefined, {
+      row: { firstApprovedBy: 'admin-1', requiresSecond: true },
+      fullyAfterApprove: true,
+    });
+    const view = await service.secondApprove(REQUEST_ID, 'admin-2');
+    expect(view.status).toBe('approved');
+    expect(approvals.approve).toHaveBeenCalledWith(expect.anything(), {
+      entityType: 'payout',
+      entityId: REQUEST_ID,
+      actorId: 'admin-2',
+    });
+  });
+
+  it('mark-paid refuses while the payout is missing a required approval (M4)', async () => {
+    const { service } = buildService('approved', undefined, { fullyApprovedForPaid: false });
+    await expect(service.markPaid(REQUEST_ID, 'admin-1', 'REF-80', null)).rejects.toThrow(BadRequestException);
   });
 
   it('refuses to reject a payout that is already paid', async () => {

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ApprovalsModule } from '@/modules/approvals/approvals.module';
 import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
 import { CommissionModule } from '@/modules/commission/commission.module';
 import { CommissionEntry } from '@/modules/commission/entities/commission-entry.entity';
@@ -14,6 +15,7 @@ import { WholesaleOrder } from '@/modules/wholesale/entities/wholesale-order.ent
 
 @Module({
   imports: [
+    ApprovalsModule,
     TypeOrmModule.forFeature([SettlementStatement, CommissionEntry, Order, WholesaleOrder, Refund]),
     CommissionModule,
     AuditLogModule,

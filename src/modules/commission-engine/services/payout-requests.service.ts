@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { roundMoney } from '@/common/money/round-money';
+import { ApprovalsService } from '@/modules/approvals/approvals.service';
+import { MoneyApproval } from '@/modules/approvals/entities/money-approval.entity';
 import { CommissionPayoutRequest, type PayoutRequestStatus } from '../entities/commission-payout-request.entity';
 import { toPayoutRequestView, type PayoutRequestView } from './vendor-commission.service';
 
@@ -18,7 +20,10 @@ const ALLOWED: Readonly<Record<PayoutRequestStatus, readonly PayoutRequestStatus
 /** Admin side of payout requests. Only vendor payouts live in SSC; school and franchise payouts are in the card system. */
 @Injectable()
 export class PayoutRequestsService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly approvals: ApprovalsService,
+  ) {}
 
   async list(status?: PayoutRequestStatus): Promise<PayoutRequestView[]> {
     const requests = await this.dataSource.getRepository(CommissionPayoutRequest).find({
@@ -40,10 +45,58 @@ export class PayoutRequestsService {
     );
   }
 
+  /** First approval step (M4). A payout above the threshold stays 'requested' until the second step. */
   async approve(id: string, adminUserId: string): Promise<PayoutRequestView> {
-    return this.transition(id, 'approved', async (request) => {
-      request.decidedBy = adminUserId;
-      request.decidedAt = new Date();
+    return this.approveStep(id, adminUserId, 'first');
+  }
+
+  /** Second approval step. Only valid once a first approval is recorded, and it must be a different admin. */
+  async secondApprove(id: string, adminUserId: string): Promise<PayoutRequestView> {
+    return this.approveStep(id, adminUserId, 'second');
+  }
+
+  private async approveStep(
+    id: string,
+    adminUserId: string,
+    step: 'first' | 'second',
+  ): Promise<PayoutRequestView> {
+    return this.dataSource.transaction(async (em) => {
+      const repository = em.getRepository(CommissionPayoutRequest);
+      const request = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!request) {
+        throw new NotFoundException('Payout request not found');
+      }
+      if (request.status !== 'requested') {
+        throw new BadRequestException(`Cannot approve a payout request that is ${request.status}`);
+      }
+      // Requests made before approvals existed have no approval row yet: open it from the request.
+      const existing = await em.getRepository(MoneyApproval).findOne({
+        where: { entityType: 'payout', entityId: request.id },
+      });
+      if (!existing) {
+        await this.approvals.open(em, {
+          entityType: 'payout',
+          entityId: request.id,
+          amount: request.amount,
+          requestedBy: request.requestedBy,
+        });
+      }
+      if (step === 'second' && !existing?.firstApprovedBy) {
+        throw new BadRequestException('The first approval must be recorded before a second approval');
+      }
+
+      const { fullyApproved } = await this.approvals.approve(em, {
+        entityType: 'payout',
+        entityId: request.id,
+        actorId: adminUserId,
+      });
+      if (fullyApproved) {
+        request.status = 'approved';
+        request.decidedBy = adminUserId;
+        request.decidedAt = new Date();
+        await repository.save(request);
+      }
+      return toPayoutRequestView(request, null);
     });
   }
 
@@ -80,6 +133,10 @@ export class PayoutRequestsService {
     proofUrl: string | null,
   ): Promise<PayoutRequestView> {
     return this.transition(id, 'paid', async (request, em) => {
+      // M4: nothing is paid until every approval the amount needs is recorded. Throwing rolls back the transition.
+      if (!(await this.approvals.isFullyApproved(em, 'payout', request.id))) {
+        throw new BadRequestException('This payout needs its approvals before it can be paid');
+      }
       // TypeORM returns [rows, rowCount] for UPDATE, so the rows are the first element.
       const [paidLines]: [{ amount: string }[], number] = await em.query(
         `UPDATE order_items SET payout_status = 'paid'

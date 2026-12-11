@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ApprovalsModule } from '@/modules/approvals/approvals.module';
 import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
 import { AdminCommissionAgreementsController } from './controllers/admin-commission-agreements.controller';
 import { AdminPayoutsController } from './controllers/admin-payouts.controller';
@@ -21,6 +22,7 @@ import { VendorCommissionService } from './services/vendor-commission.service';
 
 @Module({
   imports: [
+    ApprovalsModule,
     TypeOrmModule.forFeature([
       CommissionAgreement,
       CommissionAgreementSplit,
