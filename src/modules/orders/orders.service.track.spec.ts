@@ -64,6 +64,9 @@ const buildService = (order: Order | null, email = 'Buyer@Example.com'): OrdersS
     findOne: () => Promise.resolve({ email }),
   };
   const unused = {} as never;
+  // Progress reads its rows through dataSource.query; no rows is enough for these tests.
+  const dataSourceStub = { query: () => Promise.resolve([]) };
+  const configStub = { get: () => ({ storeName: 'SS Store' }) };
   return new OrdersService(
     ordersRepository as never,
     unused,
@@ -82,8 +85,8 @@ const buildService = (order: Order | null, email = 'Buyer@Example.com'): OrdersS
     unused,
     unused,
     unused,
-    unused,
-    unused,
+    configStub as never,
+    dataSourceStub as never,
     unused,
     unused,
     unused,
@@ -119,6 +122,7 @@ describe('OrdersService.trackOrder', () => {
         { status: OrderStatus.PENDING, at: CREATED },
         { status: OrderStatus.CONFIRMED, at: CONFIRMED_AT },
       ],
+      progress: expect.any(Object),
     });
   });
 
@@ -166,6 +170,7 @@ describe('OrdersService.trackOrder', () => {
         'orderNumber',
         'paymentStatus',
         'placedAt',
+        'progress',
         'status',
         'timeline',
         'updatedAt',

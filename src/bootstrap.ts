@@ -127,8 +127,8 @@ export async function createApp(): Promise<NestExpressApplication> {
   // The full API map is for developers; production does not publish it.
   if (env !== 'production') {
     const swaggerConfig = new DocumentBuilder()
-      .setTitle('Student Smart Card PAK API')
-      .setDescription('API documentation for the Student Smart Card PAK platform')
+      .setTitle('SS Store API')
+      .setDescription('API documentation for the SS Store platform')
       .setVersion('1.0')
       .addBearerAuth()
       .build();

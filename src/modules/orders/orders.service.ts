@@ -44,6 +44,8 @@ import {
 } from '@/modules/orders/dto/list-orders-query.dto';
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
 import { OrderStatusHistory } from '@/modules/orders/entities/order-status-history.entity';
+import { OrderItemFulfillmentHistory } from '@/modules/orders/entities/order-item-fulfillment-history.entity';
+import { buildOrderProgress, OrderProgress } from '@/modules/orders/utils/order-progress.util';
 import { Order } from '@/modules/orders/entities/order.entity';
 import {
   ALLOWED_STATUS_TRANSITIONS,
@@ -806,6 +808,12 @@ export class OrdersService {
       );
     }
 
+    // One row per move, so the customer's tracking page can show when this line was packed or shipped.
+    const fulfillmentHistory = this.dataSource.getRepository(OrderItemFulfillmentHistory);
+    await fulfillmentHistory.save(
+      fulfillmentHistory.create({ orderItemId: item.id, orderId, status, actorUserId }),
+    );
+
     await this.auditLogService.record({
       actorUserId,
       action: 'order_item.fulfillment_updated',
@@ -1075,7 +1083,81 @@ export class OrdersService {
       updatedAt: order.updatedAt,
       itemCount: (order.items ?? []).reduce((sum, item) => sum + item.quantity, 0),
       timeline,
+      progress: await this.progressFor(order),
     };
+  }
+
+  /**
+   * The progress view shown to the customer: the flow steps with times, and each seller's lines with
+   * their packed and shipped times, plus courier and tracking details. Holds no seller contact details
+   * and no internal notes.
+   */
+  async progressFor(order: Order): Promise<OrderProgress> {
+    const items = order.items ?? [];
+    const vendorIds = [
+      ...new Set(items.map((item) => item.vendorId).filter((id): id is string => Boolean(id))),
+    ];
+    const [vendorRows, eventRows, shipmentRows] = await Promise.all([
+      vendorIds.length > 0
+        ? this.dataSource.query<{ id: string; business_name: string }[]>(
+            `SELECT id, business_name FROM vendors WHERE id = ANY($1::uuid[])`,
+            [vendorIds],
+          )
+        : Promise.resolve([]),
+      this.dataSource.query<
+        { order_item_id: string; status: OrderItemFulfillmentStatus; created_at: Date }[]
+      >(
+        `SELECT order_item_id, status, created_at FROM order_item_fulfillment_history WHERE order_id = $1`,
+        [order.id],
+      ),
+      this.dataSource.query<
+        {
+          shipment_number: string;
+          tracking_number: string | null;
+          status: string;
+          courier_name: string;
+          vendor_id: string | null;
+        }[]
+      >(
+        `SELECT s.shipment_number, s.tracking_number, s.status, c.name AS courier_name, b.vendor_id
+           FROM shipments s
+           JOIN courier_companies c ON c.id = s.courier_id
+           LEFT JOIN vendor_branches b ON b.id = s.branch_id
+          WHERE s.order_id = $1`,
+        [order.id],
+      ),
+    ]);
+
+    return buildOrderProgress({
+      orderStatus: order.status,
+      placedAt: order.createdAt,
+      storeName: this.configService.get('brand', { infer: true }).storeName,
+      history: (order.statusHistory ?? []).map((entry) => ({
+        status: entry.status,
+        createdAt: entry.createdAt,
+      })),
+      items: items.map((item) => ({
+        id: item.id,
+        productName: item.productName,
+        quantity: item.quantity,
+        vendorId: item.vendorId,
+        fulfillmentStatus: item.fulfillmentStatus,
+        vendorAcceptedAt: item.vendorAcceptedAt ?? null,
+      })),
+      lineEvents: eventRows.map((row) => ({
+        orderItemId: row.order_item_id,
+        status: row.status,
+        createdAt: new Date(row.created_at),
+      })),
+      vendorNames: new Map(vendorRows.map((row) => [row.id, row.business_name])),
+      shipments: shipmentRows.map((row) => ({
+        vendorId: row.vendor_id,
+        shipmentNumber: row.shipment_number,
+        courierName: row.courier_name,
+        trackingNumber: row.tracking_number,
+        status: row.status,
+      })),
+    });
   }
 
   async findOrFail(orderId: string): Promise<Order> {

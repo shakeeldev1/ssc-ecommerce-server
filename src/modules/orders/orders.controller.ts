@@ -38,6 +38,7 @@ import { VendorOrdersQueryDto } from '@/modules/orders/dto/vendor-orders-query.d
 import { OrdersService } from '@/modules/orders/orders.service';
 import { OrderStatus } from '@/modules/orders/enums/order-status.enum';
 import { normalizeIdempotencyKey } from '@/modules/orders/utils/normalize-idempotency-key.util';
+import type { OrderProgress } from '@/modules/orders/utils/order-progress.util';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
 
 @ApiTags('orders')
@@ -153,9 +154,12 @@ export class OrdersController {
   async getOne(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<Order & { cancelable: boolean }> {
+  ): Promise<Order & { cancelable: boolean; progress: OrderProgress }> {
     const order = await this.ordersService.getForUser(user.id, id);
-    return Object.assign(order, { cancelable: this.ordersService.isCustomerCancelable(order) });
+    return Object.assign(order, {
+      cancelable: this.ordersService.isCustomerCancelable(order),
+      progress: await this.ordersService.progressFor(order),
+    });
   }
 
   @Post(':id/cancel')

@@ -92,7 +92,7 @@ describe('createOtpProvider', () => {
   const smtp = {
     ...console_,
     provider: 'smtp' as const,
-    from: 'SSC <mail@example.com>',
+    from: 'SS Store <mail@example.com>',
     smtpHost: 'smtp.hostinger.com',
     smtpUser: 'mail@example.com',
     smtpPassword: 'secret',
@@ -144,14 +144,14 @@ describe('SmtpOtpProvider', () => {
       true,
       'mail@example.com',
       'secret',
-      'SSC <mail@example.com>',
+      'SS Store <mail@example.com>',
       sendMail,
     );
 
     await provider.send('student@example.com', '123456', OtpPurpose.EMAIL_VERIFICATION);
 
     expect(sendMail).toHaveBeenCalledWith({
-      from: 'SSC <mail@example.com>',
+      from: 'SS Store <mail@example.com>',
       to: 'student@example.com',
       subject: 'Your SS Store verification code',
       text: expect.stringContaining('123456'),
@@ -169,7 +169,7 @@ describe('SmtpOtpProvider', () => {
       true,
       'mail@example.com',
       'secret',
-      'SSC <mail@example.com>',
+      'SS Store <mail@example.com>',
       sendMail,
     );
 

@@ -11,10 +11,16 @@ import { ListPartnerCommissionLinesQueryDto } from '@/modules/partners/dto/list-
 import { PartnerTransaction } from '@/modules/partners/entities/partner-transaction.entity';
 import { PartnerTransactionStatus } from '@/modules/partners/enums/partner-transaction-status.enum';
 import { PartnersService } from '@/modules/partners/services/partners.service';
+import { PartnerLedgerService } from '@/modules/partners/services/partner-ledger.service';
 
 export interface PartnerCommissionSummaryView {
-  /** Commission the partner still owes SSC: completed sales not yet in a settlement. */
+  /** Everything the partner owes SS: unsettledCommission plus awaitingConfirmation. Same figure as the overview. */
   totalDue: number;
+  /** Commission on completed sales that no payment request has picked up yet. */
+  unsettledCommission: number;
+  /** Open payment requests from SS: awaiting the partner's payment or SS's confirmation of the proof. */
+  awaitingConfirmation: number;
+  /** Completed sales that are not yet in a payment request. */
   salesCount: number;
   currency: 'PKR';
 }
@@ -38,25 +44,32 @@ export interface PartnerCommissionLineView {
 export class PartnerCommissionController {
   constructor(
     private readonly partnersService: PartnersService,
+    private readonly ledgerService: PartnerLedgerService,
     @InjectRepository(PartnerTransaction)
     private readonly transactionsRepository: Repository<PartnerTransaction>,
   ) {}
 
   @Get('summary')
-  @ApiOperation({ summary: 'Commission due to SSC: total and number of sales not yet settled' })
+  @ApiOperation({ summary: 'Commission you owe SS: total, unsettled sales and payments awaiting confirmation' })
   async summary(@CurrentUser() user: AuthenticatedUser): Promise<PartnerCommissionSummaryView> {
     const { partner } = await this.partnersService.getMembership(user.id);
-    const row = await this.transactionsRepository
-      .createQueryBuilder('tx')
-      .select('COALESCE(SUM(tx.commissionAmount), 0)', 'totalDue')
-      .addSelect('COUNT(tx.id)', 'salesCount')
-      .where('tx.partnerId = :partnerId', { partnerId: partner.id })
-      .andWhere('tx.status = :status', { status: PartnerTransactionStatus.COMPLETED })
-      .andWhere('tx.settlementId IS NULL')
-      .getRawOne<{ totalDue: string; salesCount: string }>();
+    const [unsettledCommission, open, row] = await Promise.all([
+      this.ledgerService.unsettledCommission(partner.id),
+      this.ledgerService.openSettlements(partner.id),
+      this.transactionsRepository
+        .createQueryBuilder('tx')
+        .select('COUNT(tx.id)', 'salesCount')
+        .where('tx.partnerId = :partnerId', { partnerId: partner.id })
+        .andWhere('tx.status = :status', { status: PartnerTransactionStatus.COMPLETED })
+        .andWhere('tx.settlementId IS NULL')
+        .getRawOne<{ salesCount: string }>(),
+    ]);
 
+    const awaitingConfirmation = open.amount;
     return {
-      totalDue: Number(row?.totalDue ?? 0),
+      totalDue: Math.round((unsettledCommission + awaitingConfirmation) * 100) / 100,
+      unsettledCommission,
+      awaitingConfirmation,
       salesCount: Number(row?.salesCount ?? 0),
       currency: 'PKR',
     };

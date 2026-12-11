@@ -6,7 +6,7 @@ const trimmed = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
 export class UpdateStoreProfileDto {
-  @ApiProperty({ example: 'Student Smart Card PAK' })
+  @ApiProperty({ example: 'SS Store' })
   @Transform(trimmed)
   @IsString()
   @MinLength(2)

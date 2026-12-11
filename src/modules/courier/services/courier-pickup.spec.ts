@@ -11,7 +11,7 @@ const branch = {
 } as unknown as VendorBranch;
 
 const store = {
-  name: 'Student Smart Card PAK',
+  name: 'SS Store',
   phone: '+92 300 2222222',
   addressLine1: 'Head office, Shahrah-e-Faisal',
   city: 'Karachi',
@@ -24,7 +24,7 @@ describe('toPickupView', () => {
 
   it('collects a store parcel from the store’s dispatch address', () => {
     expect(toPickupView(null, store)).toEqual({
-      name: 'Student Smart Card PAK',
+      name: 'SS Store',
       phone: '+92 300 2222222',
       addressLine1: 'Head office, Shahrah-e-Faisal',
       city: 'Karachi',

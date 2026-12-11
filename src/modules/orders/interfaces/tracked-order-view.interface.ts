@@ -1,5 +1,6 @@
 import { OrderStatus } from '@/modules/orders/enums/order-status.enum';
 import { PaymentStatus } from '@/modules/orders/enums/payment-status.enum';
+import type { OrderProgress } from '@/modules/orders/utils/order-progress.util';
 
 export interface TrackedOrderTimelineEntry {
   status: OrderStatus;
@@ -18,4 +19,6 @@ export interface TrackedOrderView {
   updatedAt: Date;
   itemCount: number;
   timeline: TrackedOrderTimelineEntry[];
+  /** Full flow with times, and each seller's lines and courier details. */
+  progress: OrderProgress;
 }
