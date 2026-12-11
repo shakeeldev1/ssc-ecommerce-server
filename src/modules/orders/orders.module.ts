@@ -16,6 +16,7 @@ import { User } from '@/modules/users/entities/user.entity';
 import { OrderItem } from '@/modules/orders/entities/order-item.entity';
 import { OrderStatusHistory } from '@/modules/orders/entities/order-status-history.entity';
 import { Order } from '@/modules/orders/entities/order.entity';
+import { RefundsModule } from '@/modules/refunds/refunds.module';
 import { OrdersController } from '@/modules/orders/orders.controller';
 import { OrdersService } from '@/modules/orders/orders.service';
 import { TaxModule } from '@/modules/tax/tax.module';
@@ -45,6 +46,7 @@ import { VendorsModule } from '@/modules/vendors/vendors.module';
     NotificationsModule,
     VendorsModule,
     AuditLogModule,
+    RefundsModule,
   ],
   controllers: [OrdersController],
   providers: [OrdersService],

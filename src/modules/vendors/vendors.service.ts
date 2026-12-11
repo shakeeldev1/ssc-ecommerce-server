@@ -123,21 +123,161 @@ export class VendorsService {
   /** A vendor edits their own business details (never their approval status). */
   async updateOwnProfile(userId: string, dto: UpdateVendorProfileDto): Promise<Vendor> {
     const vendor = await this.getForUser(userId);
-    await this.vendorsRepository.update(vendor.id, { ...dto });
+    const { bankAccountName, bankAccountNumber, bankName, ...details } = dto;
+    const bankInput = { bankAccountName, bankAccountNumber, bankName };
+    const live = {
+      bankAccountName: vendor.bankAccountName,
+      bankAccountNumber: vendor.bankAccountNumber,
+      bankName: vendor.bankName,
+    };
+    const bank = resolveBankChange(live, bankInput);
 
-    // Bank and tax details decide where money goes, so every change leaves a before/after record.
-    const previous = vendor as unknown as Record<string, unknown>;
-    await this.auditLogService.record({
-      actorUserId: userId,
-      action: 'vendor.profile_updated',
-      entityName: 'Vendor',
-      entityId: vendor.id,
-      previousValue: Object.fromEntries(
-        Object.keys(dto).map((field) => [field, previous[field] ?? null]),
-      ),
-      newValue: { ...dto },
-    });
+    // Non-bank details apply straight away.
+    if (Object.keys(details).length > 0) {
+      await this.vendorsRepository.update(vendor.id, { ...details });
+      const previous = vendor as unknown as Record<string, unknown>;
+      await this.auditLogService.record({
+        actorUserId: userId,
+        action: 'vendor.profile_updated',
+        entityName: 'Vendor',
+        entityId: vendor.id,
+        previousValue: Object.fromEntries(
+          Object.keys(details).map((field) => [field, previous[field] ?? null]),
+        ),
+        newValue: { ...details },
+      });
+    }
+
+    // Bank details never apply directly (M3): they wait for an admin, and payouts pause meanwhile.
+    if (bank.bankChanged) {
+      const change: VendorBankChange = {
+        id: randomUUID(),
+        status: 'pending',
+        ...bank.proposed,
+        requestedBy: userId,
+        requestedAt: new Date().toISOString(),
+      };
+      await this.vendorsRepository.update(vendor.id, { bankChangePending: change });
+      await this.auditLogService.record({
+        actorUserId: userId,
+        action: 'vendor.bank_change_requested',
+        entityName: 'Vendor',
+        entityId: vendor.id,
+        previousValue: { ...live, replacedPendingChangeId: vendor.bankChangePending?.id ?? null },
+        newValue: { ...bank.proposed, changeId: change.id },
+      });
+    } else if (bank.withdrawPending && isBankChangePending(vendor.bankChangePending)) {
+      // The vendor put the live details back: the waiting change is no longer wanted.
+      await this.vendorsRepository.update(vendor.id, { bankChangePending: null });
+      await this.auditLogService.record({
+        actorUserId: userId,
+        action: 'vendor.bank_change_withdrawn',
+        entityName: 'Vendor',
+        entityId: vendor.id,
+        previousValue: { changeId: vendor.bankChangePending?.id ?? null },
+        newValue: null,
+      });
+    }
     return this.getForUser(userId);
+  }
+
+  /** Admin: bank detail changes by decision status (pending by default), newest first. */
+  async listBankChanges(
+    status: VendorBankChange['status'],
+    page: number,
+    limit: number,
+  ): Promise<{ items: BankChangeView[]; total: number; page: number; limit: number }> {
+    const rows: BankChangeRow[] = await this.dataSource.query(
+      `SELECT id, business_name, bank_account_name, bank_account_number, bank_name, bank_change_pending
+         FROM vendors
+        WHERE bank_change_pending IS NOT NULL AND bank_change_pending->>'status' = $1
+        ORDER BY bank_change_pending->>'requestedAt' DESC, id DESC
+        LIMIT $2 OFFSET $3`,
+      [status, limit, (page - 1) * limit],
+    );
+    const [count] = await this.dataSource.query(
+      `SELECT COUNT(*)::int AS total FROM vendors
+        WHERE bank_change_pending IS NOT NULL AND bank_change_pending->>'status' = $1`,
+      [status],
+    );
+    return {
+      items: rows.map(toBankChangeView),
+      total: count.total,
+      page,
+      limit,
+    };
+  }
+
+  /** Admin: applies a pending bank change to the vendor's live details. Locks the vendor row. */
+  async approveBankChange(changeId: string, adminUserId: string): Promise<BankChangeView> {
+    return this.dataSource.transaction(async (em) => {
+      const row = await this.lockChange(em, changeId);
+      const change = row.bank_change_pending as VendorBankChange;
+      if (change.status !== 'pending') {
+        throw new BadRequestException(`This bank change has already been ${change.status}`);
+      }
+      const decided: VendorBankChange = {
+        ...change,
+        status: 'approved',
+        decidedBy: adminUserId,
+        decidedAt: new Date().toISOString(),
+      };
+      await em.getRepository(Vendor).update(row.id, {
+        bankAccountName: change.bankAccountName,
+        bankAccountNumber: change.bankAccountNumber,
+        bankName: change.bankName,
+        bankChangePending: decided,
+      });
+      await this.auditLogService.record({
+        actorUserId: adminUserId,
+        action: 'vendor.bank_change_approved',
+        entityName: 'Vendor',
+        entityId: row.id,
+        previousValue: { changeId, bankName: row.bank_name },
+        newValue: { changeId, bankName: change.bankName },
+      });
+      return toBankChangeView({ ...row, bank_change_pending: decided });
+    });
+  }
+
+  /** Admin: rejects a pending bank change. The live details stay as they were. */
+  async rejectBankChange(changeId: string, adminUserId: string, reason: string): Promise<BankChangeView> {
+    return this.dataSource.transaction(async (em) => {
+      const row = await this.lockChange(em, changeId);
+      const change = row.bank_change_pending as VendorBankChange;
+      if (change.status !== 'pending') {
+        throw new BadRequestException(`This bank change has already been ${change.status}`);
+      }
+      const decided: VendorBankChange = {
+        ...change,
+        status: 'rejected',
+        decidedBy: adminUserId,
+        decidedAt: new Date().toISOString(),
+        rejectionReason: reason,
+      };
+      await em.getRepository(Vendor).update(row.id, { bankChangePending: decided });
+      await this.auditLogService.record({
+        actorUserId: adminUserId,
+        action: 'vendor.bank_change_rejected',
+        entityName: 'Vendor',
+        entityId: row.id,
+        previousValue: { changeId },
+        newValue: { changeId, reason },
+      });
+      return toBankChangeView({ ...row, bank_change_pending: decided });
+    });
+  }
+
+  private async lockChange(em: EntityManager, changeId: string): Promise<BankChangeRow> {
+    const [row]: BankChangeRow[] = await em.query(
+      `SELECT id, business_name, bank_account_name, bank_account_number, bank_name, bank_change_pending
+         FROM vendors WHERE bank_change_pending->>'id' = $1 FOR UPDATE`,
+      [changeId],
+    );
+    if (!row) {
+      throw new NotFoundException('Bank change not found');
+    }
+    return row;
   }
 
   /** Upload/replace the vendor's business logo (Cloudinary). */

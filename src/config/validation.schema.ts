@@ -74,6 +74,8 @@ export const validationSchema = Joi.object({
   // How long a normally-earned commission is held before release (Phase 7's
   // return-window requirement). e2e tests set this to 0 for determinism.
   COMMISSION_HOLD_WINDOW_DAYS: Joi.number().min(0).default(7),
+  // Refunds, settlements and payouts above this amount need a second, different approver.
+  MONEY_SECOND_APPROVAL_THRESHOLD_PKR: Joi.number().min(0).default(50000),
 
   // Tax rates (percent), applied at checkout. Default 0 = tax off until the
   // client supplies real rates. Typical PK: GST 17, PST provincial, WHT where due.

@@ -12,6 +12,7 @@ import {
 import { User } from '@/modules/users/entities/user.entity';
 import { VendorDocument } from '@/modules/vendors/entities/vendor-document.entity';
 import { VendorStatus } from '@/modules/vendors/enums/vendor-status.enum';
+import type { VendorBankChange } from '@/modules/vendors/interfaces/vendor-bank-change.interface';
 
 @Entity('vendors')
 export class Vendor {
@@ -46,6 +47,10 @@ export class Vendor {
 
   @Column({ type: 'varchar', length: 100, name: 'bank_name' })
   bankName: string;
+
+  /** A bank detail change awaiting (or recently given) an admin decision (M3). Null when none. */
+  @Column({ type: 'jsonb', name: 'bank_change_pending', nullable: true })
+  bankChangePending: VendorBankChange | null;
 
   @Column({ type: 'varchar', length: 500, name: 'logo_url', nullable: true })
   logoUrl: string | null;

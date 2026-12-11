@@ -4,48 +4,68 @@ import {
   Get,
   Param,
   ParseEnumPipe,
-  Patch,
+  ParseUUIDPipe,
   Post,
   Query,
-  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { Roles } from '@/modules/auth/decorators/roles.decorator';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import { UserRole } from '@/modules/users/enums/user-role.enum';
+import {
+  ApproveReturnRequestDto,
+  RejectReturnRequestDto,
+} from '@/modules/returns/dto/decide-return-request.dto';
 import { CreateReturnRequestDto } from '@/modules/returns/dto/create-return-request.dto';
-import { DecideReturnRequestDto } from '@/modules/returns/dto/decide-return-request.dto';
-import { Refund } from '@/modules/returns/entities/refund.entity';
 import { ReturnRequest } from '@/modules/returns/entities/return-request.entity';
 import { ReturnRequestStatus } from '@/modules/returns/enums/return-request-status.enum';
 import { ReturnsService } from '@/modules/returns/returns.service';
 
 @ApiTags('returns')
 @ApiBearerAuth()
-@Controller('returns')
+@Controller()
 export class ReturnsController {
   constructor(private readonly returnsService: ReturnsService) {}
 
-  @Post()
-  @ApiOperation({ summary: 'Request a return or exchange for a delivered order' })
+  @Post('orders/:orderId/returns')
+  @ApiOperation({ summary: 'Request a return or exchange for lines of a delivered order' })
   create(
     @CurrentUser() user: AuthenticatedUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
     @Body() dto: CreateReturnRequestDto,
   ): Promise<ReturnRequest> {
-    return this.returnsService.create(user.id, dto);
+    return this.returnsService.create(user.id, orderId, dto);
   }
 
-  @Get('mine')
+  @Get('orders/:orderId/returns')
+  @ApiOperation({ summary: "List the current user's return/exchange requests for one order" })
+  listForOrder(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ): Promise<ReturnRequest[]> {
+    return this.returnsService.listForOrder(user.id, orderId);
+  }
+
+  @Get('returns/mine')
   @ApiOperation({ summary: "List the current user's own return/exchange requests" })
   listMine(@CurrentUser() user: AuthenticatedUser): Promise<ReturnRequest[]> {
     return this.returnsService.listMine(user.id);
   }
 
-  @Get()
+  @Get('returns/:id')
+  @ApiOperation({ summary: 'Get one return/exchange request with its lines' })
+  findOne(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ReturnRequest> {
+    return this.returnsService.getForRequester(id, user);
+  }
+
+  @Get('admin/returns')
   @Roles(UserRole.SUPER_ADMIN)
   @ApiQuery({ name: 'status', enum: ReturnRequestStatus, required: false })
-  @ApiOperation({ summary: 'List all return/exchange requests, optionally filtered by status' })
+  @ApiOperation({ summary: 'List return/exchange requests, optionally filtered by status' })
   listAll(
     @Query('status', new ParseEnumPipe(ReturnRequestStatus, { optional: true }))
     status?: ReturnRequestStatus,
@@ -53,41 +73,25 @@ export class ReturnsController {
     return this.returnsService.listAll(status);
   }
 
-  @Get(':id')
-  @ApiOperation({ summary: 'Get one return/exchange request' })
-  findOne(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<ReturnRequest> {
-    if (user.role === UserRole.SUPER_ADMIN) {
-      return this.returnsService.findOrFail(id);
-    }
-    return this.returnsService.getForUser(user.id, id);
-  }
-
-  @Get(':id/refund')
-  @ApiOperation({
-    summary: 'Get the refund issued for a return, if any (404 if nothing was refunded)',
-  })
-  async getRefund(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<Refund> {
-    if (user.role === UserRole.SUPER_ADMIN) {
-      return this.returnsService.getRefundForRequest(id);
-    }
-    await this.returnsService.getForUser(user.id, id);
-    return this.returnsService.getRefundForRequest(id);
-  }
-
-  @Patch(':id/decide')
+  @Post('admin/returns/:id/approve')
   @Roles(UserRole.SUPER_ADMIN)
-  @ApiOperation({ summary: 'Approve or reject a return/exchange request' })
-  decide(
+  @ApiOperation({ summary: 'Approve a request, deciding restock for each returned line' })
+  approve(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: DecideReturnRequestDto,
+    @Body() dto: ApproveReturnRequestDto,
   ): Promise<ReturnRequest> {
-    return this.returnsService.decide(id, user.id, dto);
+    return this.returnsService.approve(id, user.id, dto);
+  }
+
+  @Post('admin/returns/:id/reject')
+  @Roles(UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Reject a return/exchange request' })
+  reject(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RejectReturnRequestDto,
+  ): Promise<ReturnRequest> {
+    return this.returnsService.reject(id, user.id, dto);
   }
 }

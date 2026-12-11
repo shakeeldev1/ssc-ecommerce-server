@@ -85,6 +85,17 @@ export class OrderItem {
   })
   lineTotal: number;
 
+  /** What the customer paid for this line: its share of the order total (discounts and tax included). Refunds use it. */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'paid_amount',
+    nullable: true,
+    transformer: decimalTransformer,
+  })
+  paidAmount: number | null;
+
   /** Listed price of the line (unit price x quantity) before any discount: the commission base. */
   @Column({
     type: 'numeric',

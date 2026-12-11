@@ -1,22 +1,30 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsOptional, IsString } from 'class-validator';
-import { ReturnRequestStatus } from '@/modules/returns/enums/return-request-status.enum';
+import { ApiProperty } from '@nestjs/swagger';
+import { ArrayMaxSize, ArrayMinSize, IsBoolean, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 
-export class DecideReturnRequestDto {
-  @ApiProperty({ enum: [ReturnRequestStatus.APPROVED, ReturnRequestStatus.REJECTED] })
-  @IsIn([ReturnRequestStatus.APPROVED, ReturnRequestStatus.REJECTED])
-  decision: ReturnRequestStatus.APPROVED | ReturnRequestStatus.REJECTED;
+export class ApproveReturnItemDto {
+  @ApiProperty()
+  @IsUUID()
+  returnItemId: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  note?: string;
-
-  @ApiPropertyOptional({
-    description:
-      'Required when approving: whether the returned item goes back into sellable stock. Decided by the admin after inspection.',
-  })
-  @IsOptional()
+  @ApiProperty({ description: 'Whether the returned item goes back into sellable stock, decided after inspection' })
   @IsBoolean()
-  restock?: boolean;
+  restock: boolean;
+}
+
+export class ApproveReturnRequestDto {
+  @ApiProperty({ type: [ApproveReturnItemDto] })
+  @ValidateNested({ each: true })
+  @Type(() => ApproveReturnItemDto)
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  items: ApproveReturnItemDto[];
+}
+
+export class RejectReturnRequestDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason: string;
 }

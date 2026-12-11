@@ -6,6 +6,7 @@ import { CommissionModule } from '@/modules/commission/commission.module';
 import { CommissionEngineModule } from '@/modules/commission-engine/commission-engine.module';
 import { InventoryModule } from '@/modules/inventory/inventory.module';
 import { PricingModule } from '@/modules/pricing/pricing.module';
+import { RefundsModule } from '@/modules/refunds/refunds.module';
 import { TaxModule } from '@/modules/tax/tax.module';
 import { VendorsModule } from '@/modules/vendors/vendors.module';
 import { QuoteRequest } from '@/modules/wholesale/entities/quote-request.entity';
@@ -41,6 +42,7 @@ import { WholesaleQuotesService } from '@/modules/wholesale/wholesale-quotes.ser
     CommissionModule,
     CommissionEngineModule,
     TaxModule,
+    RefundsModule,
   ],
   controllers: [
     WholesaleCatalogueController,

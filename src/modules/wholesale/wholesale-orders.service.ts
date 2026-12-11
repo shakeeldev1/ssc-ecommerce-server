@@ -30,6 +30,9 @@ import { PaymentStatus } from '@/modules/orders/enums/payment-status.enum';
 import { generateOrderNumber } from '@/modules/orders/utils/generate-order-number.util';
 import { TaxService } from '@/modules/tax/tax.service';
 import { WholesaleOrderItem } from '@/modules/wholesale/entities/wholesale-order-item.entity';
+import { RefundsService } from '@/modules/refunds/refunds.service';
+import { allocatePaidShares } from '@/modules/refunds/refund-allocation';
+import { RefundSource } from '@/modules/returns/entities/refund.entity';
 import { WholesaleOrderStatusHistory } from '@/modules/wholesale/entities/wholesale-order-status-history.entity';
 import { WholesaleOrder } from '@/modules/wholesale/entities/wholesale-order.entity';
 import { WholesaleCartService } from '@/modules/wholesale/wholesale-cart.service';
@@ -51,6 +54,7 @@ export class WholesaleOrdersService {
     private readonly inventoryService: InventoryService,
     private readonly commissionService: CommissionService,
     private readonly commissionLedger: CommissionLedgerService,
+    private readonly refundsService: RefundsService,
     private readonly commissionOutbox: CommissionOutboxService,
     private readonly taxService: TaxService,
     private readonly configService: ConfigService<Configuration, true>,
@@ -184,6 +188,7 @@ export class WholesaleOrdersService {
           }),
         ),
       );
+      await this.assignPaidShares(em, order.id, order.totalAmount);
 
       await em.getRepository(WholesaleOrderStatusHistory).save(
         em.getRepository(WholesaleOrderStatusHistory).create({
@@ -291,6 +296,7 @@ export class WholesaleOrdersService {
         lineTotal,
       }),
     );
+    await this.assignPaidShares(em, order.id, order.totalAmount);
 
     await em.getRepository(WholesaleOrderStatusHistory).save(
       em.getRepository(WholesaleOrderStatusHistory).create({
@@ -343,6 +349,19 @@ export class WholesaleOrdersService {
       take: limit,
     });
     return { items, total, page, limit };
+  }
+
+  /** Sets each line's paid share of the order total (see allocatePaidShares). Runs inside the order's transaction. */
+  private async assignPaidShares(em: EntityManager, orderId: string, orderTotal: number): Promise<void> {
+    const repository = em.getRepository(WholesaleOrderItem);
+    const items = await repository.find({ where: { orderId } });
+    const shares = allocatePaidShares(
+      items.map((item) => ({ id: item.id, lineTotal: item.lineTotal })),
+      orderTotal,
+    );
+    for (const item of items) {
+      await repository.update(item.id, { paidAmount: shares.get(item.id) ?? 0 });
+    }
   }
 
   async getForUser(buyerUserId: string, orderId: string): Promise<WholesaleOrder> {
@@ -440,10 +459,23 @@ export class WholesaleOrdersService {
       await this.commissionLedger.reverseForOrder(em, order.id);
     }
 
-    const orders = em.getRepository(WholesaleOrder);
-    const refunded =
+    // A paid order cancelled or returned as a whole gets one refund per line, awaiting approval and a bank transfer.
+    if (
       (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) &&
-      order.paymentStatus === PaymentStatus.PAID;
+      order.paymentStatus === PaymentStatus.PAID
+    ) {
+      await this.refundsService.createForLines(em, {
+        orderChannel: CommissionChannel.WHOLESALE,
+        orderId: order.id,
+        source: nextStatus === OrderStatus.CANCELLED ? RefundSource.CANCELLATION : RefundSource.RETURN,
+        returnRequestId: null,
+        reason: `Wholesale order ${order.orderNumber} ${nextStatus}`,
+        requestedBy: actorUserId,
+        lines: items.map((item) => ({ orderItemId: item.id, amount: item.paidAmount ?? 0 })),
+      });
+    }
+
+    const orders = em.getRepository(WholesaleOrder);
     // Cash on delivery is collected at the door, so the order is paid once it is delivered.
     const codCollected =
       nextStatus === OrderStatus.DELIVERED &&
@@ -451,9 +483,7 @@ export class WholesaleOrdersService {
       order.paymentStatus === PaymentStatus.UNPAID;
     await orders.update(order.id, {
       status: nextStatus,
-      ...(refunded
-        ? { paymentStatus: PaymentStatus.REFUNDED }
-        : codCollected
+      ...(codCollected
           ? { paymentStatus: PaymentStatus.PAID }
           : {}),
     });

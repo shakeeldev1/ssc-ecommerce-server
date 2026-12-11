@@ -10,6 +10,7 @@ import { Roles } from '@/modules/auth/decorators/roles.decorator';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import {
+  AdjustRemittanceDto,
   CreateCourierDto,
   RecordRemittanceDto,
   UpdateCourierDto,
@@ -72,6 +73,21 @@ export class CouriersController {
     @Body() dto: RecordRemittanceDto,
   ): Promise<CodRemittance> {
     return this.couriersService.recordRemittance(user.id, id, dto);
+  }
+
+  /** H13: a correction to a recorded remittance. The original is kept; a linked adjustment row is written. */
+  @Post('remittances/:id/adjust')
+  @Roles(UserRole.SUPER_ADMIN)
+  @RequirePermission(Permission.ORDERS)
+  @ApiOperation({
+    summary: 'Correct a recorded remittance with a linked adjustment (negative reverses part of it)',
+  })
+  adjustRemittance(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdjustRemittanceDto,
+  ): Promise<CodRemittance> {
+    return this.couriersService.adjustRemittance(user.id, id, dto);
   }
 
   @Get(':id/manifest')

@@ -16,7 +16,7 @@ export class VendorPayableAdjustment {
   @Column({ type: 'uuid', name: 'vendor_id' })
   vendorId: string;
 
-  @Index({ unique: true })
+  @Index()
   @Column({ type: 'uuid', name: 'order_item_id' })
   orderItemId: string;
 

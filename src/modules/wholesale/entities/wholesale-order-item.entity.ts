@@ -70,6 +70,17 @@ export class WholesaleOrderItem {
   })
   lineTotal: number;
 
+  /** What the buyer paid for this line: its share of the order total. Refunds use it. */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'paid_amount',
+    nullable: true,
+    transformer: decimalTransformer,
+  })
+  paidAmount: number | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }

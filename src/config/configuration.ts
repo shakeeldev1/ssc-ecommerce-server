@@ -49,6 +49,11 @@ export interface CommissionConfig {
   holdWindowDays: number;
 }
 
+export interface MoneyConfig {
+  /** Refunds, settlements and payouts above this amount need a second, different approver (M4). */
+  secondApprovalThresholdPkr: number;
+}
+
 /**
  * Tax rates (percent) applied at checkout. All default to 0, so tax is off
  * until the client configures real rates  the engine never invents a charge.
@@ -101,6 +106,7 @@ export interface Configuration {
   /** Shared secret that signs commission events sent to the card system and paid notices received from it. */
   commissionEvents: { secret: string };
   commission: CommissionConfig;
+  money: MoneyConfig;
   tax: TaxConfig;
 }
 
@@ -175,13 +181,17 @@ export default (): Configuration => ({
     smtpPassword: process.env.SMTP_PASSWORD ?? '',
   },
   payments: {
-    allowStub: process.env.ALLOW_PAYMENT_STUB === 'true',
+    // Second layer behind validation.schema.ts: the placeholder payment method is never on in production.
+    allowStub: process.env.ALLOW_PAYMENT_STUB === 'true' && process.env.NODE_ENV !== 'production',
   },
   catalog: {
     priceChangeReapprovalPercent: parseFloat(process.env.PRODUCT_PRICE_REAPPROVAL_PERCENT ?? '20'),
   },
   commission: {
     holdWindowDays: parseInt(process.env.COMMISSION_HOLD_WINDOW_DAYS ?? '7', 10),
+  },
+  money: {
+    secondApprovalThresholdPkr: parseFloat(process.env.MONEY_SECOND_APPROVAL_THRESHOLD_PKR ?? '50000'),
   },
   tax: {
     gstRate: parseFloat(process.env.TAX_GST_RATE ?? '0'),

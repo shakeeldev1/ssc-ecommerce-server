@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { roundMoney } from '@/common/money/round-money';
+import { amountForReturn } from '@/modules/returns/utils/partial-return.util';
 import { CommissionAgreement } from '../entities/commission-agreement.entity';
 import { CommissionLedgerLine } from '../entities/commission-ledger-line.entity';
 import type { CommissionLedgerStatus, LineBeneficiaryType } from '../enums/commission.enums';
@@ -228,6 +229,71 @@ export class CommissionLedgerService {
     if (open.length === 0) return false;
     await this.reverseLines(em, open);
     return true;
+  }
+
+  /**
+   * Reverses the share of one order line's commission for `units` returned units (partial returns).
+   * Each original line is released by units: the reversal for the final unit takes the rounding
+   * remainder, so all returns of a line add up to exactly the original amount. Idempotent per return item.
+   */
+  async reverseOrderItemUnits(
+    em: EntityManager,
+    params: {
+      itemId: string;
+      returnItemId: string;
+      units: number;
+      lineUnits: number;
+      returnedUnitsBefore: number;
+    },
+  ): Promise<void> {
+    const { itemId, returnItemId, units, lineUnits, returnedUnitsBefore } = params;
+    await this.lockSource(em, ORDER_ITEM_SOURCE, itemId);
+
+    const lines = await em.getRepository(CommissionLedgerLine).find({
+      where: { sourceType: ORDER_ITEM_SOURCE, sourceId: itemId },
+    });
+    const originals = lines.filter((line) => line.reversalOfId === null);
+    for (const line of originals) {
+      const releasedSoFar = -lines
+        .filter((candidate) => candidate.reversalOfId === line.id)
+        .reduce((sum, candidate) => sum + Number(candidate.amount), 0);
+      const release = amountForReturn({
+        total: Number(line.amount),
+        alreadyReleased: roundMoney(releasedSoFar),
+        units,
+        lineUnits,
+        returnedUnitsBefore,
+      });
+      if (release === 0) continue;
+
+      const repository = em.getRepository(CommissionLedgerLine);
+      if (roundMoney(releasedSoFar + release) >= roundMoney(Number(line.amount))) {
+        await repository.update({ id: line.id }, { status: 'reversed' });
+      }
+      await this.insertLines(
+        em,
+        [
+          repository.create({
+            sourceType: line.sourceType,
+            sourceId: line.sourceId,
+            subjectType: line.subjectType,
+            subjectId: line.subjectId,
+            beneficiaryType: line.beneficiaryType,
+            beneficiaryId: line.beneficiaryId,
+            agreementId: line.agreementId,
+            agreementVersion: line.agreementVersion,
+            rateType: line.rateType,
+            rateValue: line.rateValue,
+            baseAmount: line.baseAmount,
+            amount: roundMoney(-release),
+            reversalOfId: line.id,
+            status: 'reversed',
+            idempotencyKey: `${line.idempotencyKey}:reversal:${returnItemId}`,
+          }),
+        ],
+        'commission.reversed',
+      );
+    }
   }
 
   private async rebuildPartnerSale(em: EntityManager, sourceId: string): Promise<LedgerRebuildResult> {

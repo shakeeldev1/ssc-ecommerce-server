@@ -48,6 +48,17 @@ export class CodRemittance {
   @Column({ type: 'uuid', name: 'recorded_by_user_id', nullable: true })
   recordedByUserId: string | null;
 
+  /**
+   * Set on an adjustment row (H13): the remittance it corrects. The original row is never edited;
+   * a negative adjustment reverses part of its allocations, a positive one settles more COD.
+   */
+  @Index('IDX_cod_remittances_adjusts')
+  @Column({ type: 'uuid', name: 'adjusts_remittance_id', nullable: true })
+  adjustsRemittanceId: string | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  reason: string | null;
+
   @OneToMany(() => CodRemittanceAllocation, (allocation) => allocation.remittance)
   allocations: CodRemittanceAllocation[];
 

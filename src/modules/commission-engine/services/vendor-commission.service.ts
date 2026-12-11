@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { roundMoney } from '@/common/money/round-money';
+import { amountForReturn } from '@/modules/returns/utils/partial-return.util';
 import { CommissionPayoutRequest } from '../entities/commission-payout-request.entity';
 import type { PayoutRequestStatus } from '../entities/commission-payout-request.entity';
 import { VendorPayableAdjustment } from '../entities/vendor-payable-adjustment.entity';
@@ -253,13 +254,99 @@ export class VendorCommissionService {
    * Called inside the order's transaction.
    */
   async reverseItemsForOrder(em: EntityManager, orderId: string): Promise<void> {
+    await this.reverseVendorLines(em, orderId, null);
+  }
+
+  /**
+   * Reverses the vendor payable for only the given order lines (a per-item return or an exchange).
+   * Other lines of the same order keep their payable. Called inside the caller's transaction.
+   */
+  async reverseOrderItems(em: EntityManager, orderId: string, orderItemIds: string[]): Promise<void> {
+    if (orderItemIds.length === 0) return;
+    await this.reverseVendorLines(em, orderId, orderItemIds);
+  }
+
+  /**
+   * Reverses the vendor payable for `units` of one order line (partial return).
+   * - Unpaid or requested: the line's payable is reduced in place, so the next payout (or mark-paid)
+   *   pays only what remains. The final unit reverses the line and takes the rounding remainder.
+   * - Paid: the original payable is never changed. A pending negative adjustment nets against the
+   *   vendor's next payout, released by units so the adjustments add up to the original payable.
+   */
+  async reverseOrderItemUnits(
+    em: EntityManager,
+    params: { orderItemId: string; units: number; lineUnits: number; returnedUnitsBefore: number },
+  ): Promise<void> {
+    const { orderItemId, units, lineUnits, returnedUnitsBefore } = params;
+    const [item]: { id: string; vendor_id: string; payout_status: string; vendor_payable_amount: string | null }[] =
+      await em.query(
+        `SELECT id, vendor_id, payout_status, vendor_payable_amount
+           FROM order_items WHERE id = $1 AND vendor_id IS NOT NULL FOR UPDATE`,
+        [orderItemId],
+      );
+    if (!item || item.payout_status === 'reversed') return;
+    const payable = Number(item.vendor_payable_amount ?? 0);
+    const remainingUnits = lineUnits - returnedUnitsBefore;
+
+    if (item.payout_status === 'unpaid' || item.payout_status === 'requested') {
+      const release = amountForReturn({
+        total: payable,
+        alreadyReleased: 0,
+        units,
+        lineUnits: remainingUnits,
+        returnedUnitsBefore: 0,
+      });
+      const left = roundMoney(payable - release);
+      const fullyReturned = units === remainingUnits;
+      await em.query(
+        `UPDATE order_items
+            SET vendor_payable_amount = $2,
+                payout_status = CASE WHEN $3::boolean THEN 'reversed' ELSE payout_status END
+          WHERE id = $1`,
+        [orderItemId, left, fullyReturned],
+      );
+      return;
+    }
+
+    const [{ released }]: { released: string }[] = await em.query(
+      `SELECT COALESCE(SUM(amount), 0) AS released FROM vendor_payable_adjustments WHERE order_item_id = $1`,
+      [orderItemId],
+    );
+    const release = amountForReturn({
+      total: payable,
+      alreadyReleased: roundMoney(-Number(released)),
+      units,
+      lineUnits,
+      returnedUnitsBefore,
+    });
+    if (release <= 0) return;
+    await em
+      .createQueryBuilder()
+      .insert()
+      .into(VendorPayableAdjustment)
+      .values({
+        vendorId: item.vendor_id,
+        orderItemId: item.id,
+        amount: roundMoney(-release),
+        status: 'pending',
+        payoutRequestId: null,
+      })
+      .execute();
+  }
+
+  private async reverseVendorLines(
+    em: EntityManager,
+    orderId: string,
+    orderItemIds: string[] | null,
+  ): Promise<void> {
     const items: { id: string; vendor_id: string; payout_status: string; vendor_payable_amount: string | null }[] =
       await em.query(
         `SELECT id, vendor_id, payout_status, vendor_payable_amount
            FROM order_items
           WHERE order_id = $1 AND vendor_id IS NOT NULL
+            AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
           FOR UPDATE`,
-        [orderId],
+        [orderId, orderItemIds],
       );
     for (const item of items) {
       if (item.payout_status === 'reversed') continue;

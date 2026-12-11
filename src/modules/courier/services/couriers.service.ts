@@ -6,8 +6,10 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { roundMoney } from '@/common/money/round-money';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import {
+  AdjustRemittanceDto,
   CreateCourierDto,
   RecordRemittanceDto,
   UpdateCourierDto,
@@ -192,6 +194,147 @@ export class CouriersService {
         },
       });
       return remittance;
+    });
+  }
+
+  /**
+   * Corrects a recorded remittance (H13). The original row is never edited: a linked adjustment row is
+   * written, and its allocations move the shipments' COD received figures.
+   * - Negative: reverses cash this remittance settled, newest allocation first. It cannot reverse more
+   *   than the remittance still holds (after earlier adjustments).
+   * - Positive: settles more COD, FIFO over the courier's open shipments (the same over-collection guard).
+   */
+  async adjustRemittance(
+    actorUserId: string,
+    remittanceId: string,
+    dto: AdjustRemittanceDto,
+  ): Promise<CodRemittance> {
+    const amount = roundMoney(dto.amount);
+    if (amount === 0) {
+      throw new BadRequestException('An adjustment must be a non-zero amount');
+    }
+
+    return this.dataSource.transaction(async (em) => {
+      const remittances = em.getRepository(CodRemittance);
+      // Locked, so two adjustments to one remittance cannot both reverse the same allocation.
+      const original = await remittances.findOne({
+        where: { id: remittanceId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!original) {
+        throw new NotFoundException('Remittance not found');
+      }
+      if (original.adjustsRemittanceId) {
+        throw new BadRequestException('Adjust the original remittance, not an adjustment');
+      }
+      const courier = await em.getRepository(CourierCompany).findOne({ where: { id: original.courierId } });
+      if (!courier) {
+        throw new NotFoundException('Courier not found');
+      }
+
+      const shipments = em.getRepository(Shipment);
+      let moves: { shipmentId: string; amount: number }[];
+
+      if (amount < 0) {
+        const need = roundMoney(-amount);
+        // This remittance's own allocations, less what earlier adjustments already reversed per shipment.
+        const rows: { shipment_id: string; remaining: string }[] = await em.query(
+          `SELECT a.shipment_id,
+                  a.amount + COALESCE((
+                    SELECT SUM(adj.amount) FROM cod_remittance_allocations adj
+                      JOIN cod_remittances ar ON ar.id = adj.remittance_id
+                     WHERE ar.adjusts_remittance_id = $1 AND adj.shipment_id = a.shipment_id
+                  ), 0) AS remaining
+             FROM cod_remittance_allocations a
+            WHERE a.remittance_id = $1
+            ORDER BY a.created_at DESC, a.id DESC`,
+          [original.id],
+        );
+        const held = roundMoney(rows.reduce((sum, row) => sum + Number(row.remaining), 0));
+        if (need > held) {
+          throw new BadRequestException(
+            `Only ${held} is still held from this remittance, so it cannot be reduced by ${need}.`,
+          );
+        }
+        moves = [];
+        let left = need;
+        for (const row of rows) {
+          if (left <= 0) break;
+          const take = roundMoney(Math.min(Number(row.remaining), left));
+          if (take <= 0) continue;
+          moves.push({ shipmentId: row.shipment_id, amount: -take });
+          left = roundMoney(left - take);
+        }
+      } else {
+        // Locked like recordRemittance, so the same shipment is never settled twice.
+        const owing = await shipments
+          .createQueryBuilder('s')
+          .where('s.courierId = :courierId', { courierId: original.courierId })
+          .andWhere('s.status = :delivered', { delivered: ShipmentStatus.DELIVERED })
+          .andWhere('s.codAmount > s.codReceivedAmount')
+          .orderBy('s.deliveredAt', 'ASC')
+          .addOrderBy('s.id', 'ASC')
+          .setLock('pessimistic_write')
+          .getMany();
+        const { allocations, unallocated } = allocateCodFifo(
+          owing.map((shipment) => ({
+            id: shipment.id,
+            outstanding: shipment.codAmount - shipment.codReceivedAmount,
+          })),
+          amount,
+        );
+        if (unallocated > 0) {
+          throw new BadRequestException(
+            `This adjustment is more than ${courier.name} owes. Their outstanding COD is less than the amount entered.`,
+          );
+        }
+        moves = allocations.map((allocation) => ({ shipmentId: allocation.shipmentId, amount: allocation.amount }));
+      }
+
+      const adjustment = await remittances.save(
+        remittances.create({
+          courierId: original.courierId,
+          amount,
+          reference: null,
+          remittedAt: new Date(),
+          recordedByUserId: actorUserId,
+          adjustsRemittanceId: original.id,
+          reason: dto.reason,
+        }),
+      );
+
+      for (const move of moves) {
+        await em.getRepository(CodRemittanceAllocation).save(
+          em.getRepository(CodRemittanceAllocation).create({
+            remittanceId: adjustment.id,
+            shipmentId: move.shipmentId,
+            amount: move.amount,
+          }),
+        );
+        const shipment = await shipments.findOne({
+          where: { id: move.shipmentId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (shipment) {
+          shipment.codReceivedAmount = roundMoney(shipment.codReceivedAmount + move.amount);
+          await shipments.save(shipment);
+        }
+      }
+
+      await this.auditLogService.record({
+        actorUserId,
+        action: 'courier.cod_adjusted',
+        entityName: 'CourierCompany',
+        entityId: original.courierId,
+        newValue: {
+          remittanceId: original.id,
+          adjustmentId: adjustment.id,
+          amount,
+          reason: dto.reason,
+          shipments: moves.length,
+        },
+      });
+      return adjustment;
     });
   }
 

@@ -47,6 +47,9 @@ import {
 import { PaymentMethod } from '@/modules/orders/enums/payment-method.enum';
 import { PaymentStatus } from '@/modules/orders/enums/payment-status.enum';
 import { generateOrderNumber } from '@/modules/orders/utils/generate-order-number.util';
+import { RefundsService } from '@/modules/refunds/refunds.service';
+import { allocatePaidShares } from '@/modules/refunds/refund-allocation';
+import { RefundSource } from '@/modules/returns/entities/refund.entity';
 import { matchesOrderContact } from '@/modules/orders/utils/match-order-contact.util';
 import {
   adminMoveBlockReason,
@@ -126,6 +129,7 @@ export class OrdersService {
     private readonly configService: ConfigService<Configuration, true>,
     private readonly dataSource: DataSource,
     private readonly auditLogService: AuditLogService,
+    private readonly refundsService: RefundsService,
     private readonly commissionAgreements: CommissionAgreementsService,
     private readonly commissionLedger: CommissionLedgerService,
     private readonly commissionOutbox: CommissionOutboxService,
@@ -378,6 +382,14 @@ export class OrdersService {
     await this.cardDiscountsService.recordUsages(em, order.id, userId, cardDiscount.appliedOffers);
 
     const orderItems = em.getRepository(OrderItem);
+    // Each line's paid share of the order total, so a later return or cancellation refunds exactly what was paid.
+    const paidShares = allocatePaidShares(
+      cart.items.map((item) => ({
+        id: item.id,
+        lineTotal: roundMoney(item.productVariant.price * item.quantity),
+      })),
+      totalAmount,
+    );
     const savedItems = await orderItems.save(
       cart.items.map((item) =>
         orderItems.create({
@@ -393,6 +405,7 @@ export class OrdersService {
           lineTotal: roundMoney(item.productVariant.price * item.quantity),
           listedAmount: roundMoney(item.productVariant.price * item.quantity),
           vendorCardDiscountAmount: vendorCardDiscountByItem.get(item.id) ?? 0,
+          paidAmount: paidShares.get(item.id) ?? 0,
         }),
       ),
     );
@@ -1193,10 +1206,25 @@ export class OrdersService {
       await this.vendorCommission.reverseItemsForOrder(em, order.id);
     }
 
-    const orders = em.getRepository(Order);
-    const refunded =
+    // A paid order that is cancelled or returned as a whole gets one refund per line, each waiting for
+    // approval and a manual bank transfer. The order stays 'paid' until those refunds are paid
+    // (RefundsService.settleOrderPaymentIfClosed sets 'refunded').
+    if (
       (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.RETURNED) &&
-      order.paymentStatus === PaymentStatus.PAID;
+      order.paymentStatus === PaymentStatus.PAID
+    ) {
+      await this.refundsService.createForLines(em, {
+        orderChannel: CommissionChannel.RETAIL,
+        orderId: order.id,
+        source: nextStatus === OrderStatus.CANCELLED ? RefundSource.CANCELLATION : RefundSource.RETURN,
+        returnRequestId: null,
+        reason: `Order ${order.orderNumber} ${nextStatus}`,
+        requestedBy: actorUserId,
+        lines: items.map((item) => ({ orderItemId: item.id, amount: item.paidAmount ?? 0 })),
+      });
+    }
+
+    const orders = em.getRepository(Order);
     // Cash on delivery is collected at the door, so the order is paid once it is delivered.
     // Without this, a returned COD order never counts as paid and no refund is ever recorded.
     const codCollected =
@@ -1205,9 +1233,7 @@ export class OrdersService {
       order.paymentStatus === PaymentStatus.UNPAID;
     await orders.update(order.id, {
       status: nextStatus,
-      ...(refunded
-        ? { paymentStatus: PaymentStatus.REFUNDED }
-        : codCollected
+      ...(codCollected
           ? { paymentStatus: PaymentStatus.PAID }
           : {}),
     });

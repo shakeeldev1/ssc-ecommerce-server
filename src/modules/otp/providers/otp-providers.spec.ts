@@ -136,7 +136,7 @@ describe('createOtpProvider', () => {
 describe('SmtpOtpProvider', () => {
   it('sends verification email using the configured sender', async () => {
     const sendMail = vi.fn((): Promise<SentMessageInfo> =>
-      Promise.resolve({ messageId: 'message-1' }),
+      Promise.resolve({ messageId: 'message-1' } as SentMessageInfo),
     );
     const provider = new SmtpOtpProvider(
       'smtp.hostinger.com',
