@@ -19,6 +19,7 @@ import { Order } from '@/modules/orders/entities/order.entity';
 import { RefundsModule } from '@/modules/refunds/refunds.module';
 import { OrdersController } from '@/modules/orders/orders.controller';
 import { OrdersService } from '@/modules/orders/orders.service';
+import { OrderDeletionService } from '@/modules/orders/order-deletion.service';
 import { TaxModule } from '@/modules/tax/tax.module';
 import { AuditLogModule } from '@/modules/audit-log/audit-log.module';
 import { VendorsModule } from '@/modules/vendors/vendors.module';
@@ -49,7 +50,7 @@ import { VendorsModule } from '@/modules/vendors/vendors.module';
     RefundsModule,
   ],
   controllers: [OrdersController],
-  providers: [OrdersService],
+  providers: [OrdersService, OrderDeletionService],
   exports: [OrdersService],
 })
 export class OrdersModule {}

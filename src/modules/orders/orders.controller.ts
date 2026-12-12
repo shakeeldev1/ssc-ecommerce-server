@@ -1,4 +1,5 @@
 import { Public } from '@/modules/auth/decorators/public.decorator';
+import { OrderDeletionService } from '@/modules/orders/order-deletion.service';
 import { TrackOrderDto } from '@/modules/orders/dto/track-order.dto';
 import { TrackedOrderView } from '@/modules/orders/interfaces/tracked-order-view.interface';
 import { RequirePermission } from '@/modules/auth/decorators/require-permission.decorator';
@@ -7,6 +8,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -45,7 +47,26 @@ import { UserRole } from '@/modules/users/enums/user-role.enum';
 @ApiBearerAuth()
 @Controller('orders')
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly orderDeletionService: OrderDeletionService,
+  ) {}
+
+  // Super admin only: a permanent delete is not something a staff permission should allow.
+  @Delete(':id')
+  @ApiBearerAuth()
+  @Roles(UserRole.SUPER_ADMIN)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary:
+      'Permanently delete a test order and its commission records. Refused once money has moved.',
+  })
+  deleteOrder(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    return this.orderDeletionService.deleteOrder(id, user);
+  }
 
   @Post()
   @ApiOperation({
