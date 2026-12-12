@@ -15,6 +15,8 @@ const buildService = (overrides: { findAndCount?: unknown; query?: unknown; vend
   const vendorsService = {
     getApprovedVendorIdForUser: vi.fn(async () => overrides.vendorId ?? 'vendor-1'),
   };
+  // Quantity-tier lookups (loadPriceTiersFor) read through the data source; no tiers are set here.
+  const dataSource = { getRepository: () => ({ find: vi.fn(async () => []) }) };
   const service = new ProductsService(
     productsRepository as never,
     {} as never,
@@ -25,7 +27,7 @@ const buildService = (overrides: { findAndCount?: unknown; query?: unknown; vend
     vendorsService as never,
     {} as never,
     {} as never,
-    {} as never,
+    dataSource as never,
     {} as never,
     {} as never,
   );

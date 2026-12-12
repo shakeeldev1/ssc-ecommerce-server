@@ -52,6 +52,10 @@ export class ProductVariant {
   })
   compareAtPrice: number | null;
 
+  /** True when the vendor set this option's price on purpose; otherwise it follows the product price. */
+  @Column({ type: 'boolean', name: 'price_is_override', default: false })
+  priceIsOverride: boolean;
+
   @Column({ type: 'boolean', name: 'is_active', default: true })
   isActive: boolean;
 

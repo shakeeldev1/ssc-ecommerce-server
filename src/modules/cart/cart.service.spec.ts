@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { CartService } from '@/modules/cart/cart.service';
 import { VendorBranchStatus } from '@/modules/vendors/enums/vendor-branch-status.enum';
 
+const noTiers = { find: () => Promise.resolve([]) } as never;
+
 const line = (price: number, quantity: number) => ({
   quantity,
   productVariant: { price },
@@ -13,6 +15,8 @@ describe('CartService.getSummary', () => {
     const service = new CartService(
       { find: () => Promise.resolve([line(0.1, 3), line(0.2, 1)]) } as never,
       {} as never,
+      noTiers,
+      noTiers,
     );
 
     const summary = await service.getSummary('user-1');
@@ -48,7 +52,7 @@ describe('CartService.getSummary', () => {
         },
       },
     };
-    const service = new CartService({ find: () => Promise.resolve([item]) } as never, {} as never);
+    const service = new CartService({ find: () => Promise.resolve([item]) } as never, {} as never, noTiers, noTiers);
 
     const summary = await service.getSummary('user-1');
     const [line] = summary.items;
@@ -69,7 +73,7 @@ describe('CartService.getSummary', () => {
         product: { isActive: true, approvalStatus: 'approved', vendorId: null, images: [] },
       },
     };
-    const service = new CartService({ find: () => Promise.resolve([item]) } as never, {} as never);
+    const service = new CartService({ find: () => Promise.resolve([item]) } as never, {} as never, noTiers, noTiers);
 
     const summary = await service.getSummary('user-1');
 
@@ -77,7 +81,7 @@ describe('CartService.getSummary', () => {
   });
 
   it('returns a zero subtotal for an empty cart', async () => {
-    const service = new CartService({ find: () => Promise.resolve([]) } as never, {} as never);
+    const service = new CartService({ find: () => Promise.resolve([]) } as never, {} as never, noTiers, noTiers);
 
     const summary = await service.getSummary('user-1');
 
@@ -107,7 +111,7 @@ describe('CartService.addItem stock limit', () => {
       find: () => Promise.resolve([]),
     };
     const variantRepo = { findOne: () => Promise.resolve(found) };
-    return { service: new CartService(cartRepo as never, variantRepo as never), cartRepo };
+    return { service: new CartService(cartRepo as never, variantRepo as never, noTiers, noTiers), cartRepo };
   };
 
   it('accepts a quantity that fits the available stock', async () => {
@@ -141,5 +145,54 @@ describe('CartService.addItem stock limit', () => {
   it('refuses when the variant has no sellable stock rows', async () => {
     const { service } = makeService(variant(-1), null);
     await expect(service.addItem('user-1', 'v-1', 1)).rejects.toThrow('Cotton Tee (Red / M) is out of stock.');
+  });
+});
+
+describe('CartService.updateItem stock limit', () => {
+  const variant = (available: number) => ({
+    id: 'v-1',
+    sku: 'TS-RED-M',
+    isActive: true,
+    price: 100,
+    attributes: { color: 'Red', size: 'M' },
+    product: { name: 'Cotton Tee', isActive: true, approvalStatus: 'approved', vendorId: null, vendor: null, images: [] },
+    inventories: [
+      { availableQuantity: available, reservedQuantity: 0, totalSoldQuantity: 0, lowStockThreshold: 2, branch: { status: VendorBranchStatus.ACTIVE, isPrimary: true } },
+    ],
+  });
+
+  const makeService = (existingQty: number, available: number) => {
+    const cartRepo = {
+      findOne: () => Promise.resolve({ id: 'ci-1', quantity: existingQty }),
+      update: vi.fn(() => Promise.resolve({})),
+      find: () => Promise.resolve([]),
+    };
+    const variantRepo = { findOne: () => Promise.resolve(variant(available)) };
+    return { service: new CartService(cartRepo as never, variantRepo as never, noTiers, noTiers), cartRepo };
+  };
+
+  it('accepts an increase that fits the available stock', async () => {
+    const { service, cartRepo } = makeService(2, 5);
+    await service.updateItem('user-1', 'v-1', 4);
+    expect(cartRepo.update).toHaveBeenCalledWith('ci-1', { quantity: 4 });
+  });
+
+  it('refuses an increase above available stock, naming the product and options', async () => {
+    const { service, cartRepo } = makeService(2, 3);
+    await expect(service.updateItem('user-1', 'v-1', 5)).rejects.toThrow(
+      'Only 3 of Cotton Tee (Red / M) available. Lower the quantity to 3 or less.',
+    );
+    expect(cartRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('allows a decrease even when the variant is now out of stock', async () => {
+    const { service, cartRepo } = makeService(4, 0);
+    await service.updateItem('user-1', 'v-1', 1);
+    expect(cartRepo.update).toHaveBeenCalledWith('ci-1', { quantity: 1 });
+  });
+
+  it('refuses an increase when the variant is out of stock', async () => {
+    const { service } = makeService(1, 0);
+    await expect(service.updateItem('user-1', 'v-1', 2)).rejects.toThrow('Cotton Tee (Red / M) is out of stock.');
   });
 });

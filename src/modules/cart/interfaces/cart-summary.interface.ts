@@ -5,6 +5,10 @@ import { ProductVariant } from '@/modules/catalog/entities/product-variant.entit
 export interface CartLineView extends Omit<CartItem, 'productVariant'> {
   productVariant: Omit<ProductVariant, 'inventories'>;
   isPurchasable: boolean;
+  /** Price per item after quantity tiers: the figure checkout charges. */
+  unitPrice: number;
+  /** The option's own price before any quantity tier. Shown with the saving when different. */
+  listPrice: number;
 }
 
 export interface CartSummary {

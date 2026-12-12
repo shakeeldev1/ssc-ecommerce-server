@@ -274,7 +274,7 @@ export class OrdersService {
       vendorCardDiscountByItem.set(
         item.id,
         vendorCardDiscountFor({
-          listedAmount: roundMoney(item.productVariant.price * item.quantity),
+          listedAmount: roundMoney(item.unitPrice * item.quantity),
           vendorId: product?.vendorId ?? null,
           cardDiscountPercent: product?.vendorCardDiscountPercent ?? null,
           cardHolderPresent: holder !== null,
@@ -288,7 +288,7 @@ export class OrdersService {
     const cardDiscount = await this.cardDiscountsService.computeForUser(
       userId,
       cart.items.map((item) => ({
-        unitPrice: item.productVariant.price,
+        unitPrice: item.unitPrice,
         quantity: item.quantity,
         // Vendor products never get the platform card discount (section 16.1).
         isEligible:
@@ -419,7 +419,7 @@ export class OrdersService {
     const paidShares = allocatePaidShares(
       cart.items.map((item) => ({
         id: item.id,
-        lineTotal: roundMoney(item.productVariant.price * item.quantity),
+        lineTotal: roundMoney(item.unitPrice * item.quantity),
       })),
       totalAmount,
     );
@@ -433,10 +433,10 @@ export class OrdersService {
           productName: item.productVariant.product?.name ?? item.productVariant.sku,
           sku: item.productVariant.sku,
           variantAttributes: item.productVariant.attributes,
-          unitPrice: item.productVariant.price,
+          unitPrice: item.unitPrice,
           quantity: item.quantity,
-          lineTotal: roundMoney(item.productVariant.price * item.quantity),
-          listedAmount: roundMoney(item.productVariant.price * item.quantity),
+          lineTotal: roundMoney(item.unitPrice * item.quantity),
+          listedAmount: roundMoney(item.unitPrice * item.quantity),
           vendorCardDiscountAmount: vendorCardDiscountByItem.get(item.id) ?? 0,
           paidAmount: paidShares.get(item.id) ?? 0,
         }),

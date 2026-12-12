@@ -28,6 +28,7 @@ import { Roles } from '@/modules/auth/decorators/roles.decorator';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import { AddImageUrlDto } from '@/modules/catalog/dto/add-image-url.dto';
 import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-variant.dto';
+import { UpdateProductPricingDto } from '@/modules/catalog/dto/update-product-pricing.dto';
 import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
 import {
   ListMyProductsQueryDto,
@@ -191,6 +192,27 @@ export class ProductsController {
     @Body() dto: UpdateProductDto,
   ): Promise<Product> {
     return this.productsService.update(id, dto, user);
+  }
+
+  @ApiBearerAuth()
+  @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
+  @Put(':id/pricing')
+  @ApiOperation({
+    summary: 'Set the product price, crossed-out price and quantity tiers together',
+    description:
+      'Options without their own price follow the new price. Tiers apply to the total quantity of the product in the cart.',
+  })
+  updatePricing(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) productId: string,
+    @Body() dto: UpdateProductPricingDto,
+  ): Promise<{
+    price: number;
+    compareAtPrice: number | null;
+    tiers: { minQuantity: number; pricePerUnit: number }[];
+  }> {
+    return this.productsService.updateProductPricing(productId, dto, user);
   }
 
   @ApiBearerAuth()

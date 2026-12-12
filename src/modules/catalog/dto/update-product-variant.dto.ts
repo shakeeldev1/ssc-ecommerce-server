@@ -7,4 +7,10 @@ export class UpdateProductVariantDto extends PartialType(CreateProductVariantDto
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  /** true returns this option to the product price (clears its own price). */
+  @ApiPropertyOptional({ description: 'true to use the product price for this option again' })
+  @IsOptional()
+  @IsBoolean()
+  usesProductPrice?: boolean;
 }

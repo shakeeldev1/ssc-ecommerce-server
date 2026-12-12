@@ -15,6 +15,7 @@ import {
   DataSource,
   EntityManager,
   FindOptionsWhere,
+  In,
   IsNull,
   Not,
   Repository,
@@ -35,6 +36,9 @@ import {
   materialProductChanges,
 } from '@/modules/catalog/utils/reapproval.util';
 import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-variant.dto';
+import { UpdateProductPricingDto } from '@/modules/catalog/dto/update-product-pricing.dto';
+import { ProductPriceTier } from '@/modules/pricing/entities/product-price-tier.entity';
+import { tierProblem, tierWarnings } from '@/modules/pricing/utils/retail-price.util';
 import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
 import {
   ListMyProductsQueryDto,
@@ -571,7 +575,34 @@ export class ProductsService {
       skip: (page - 1) * limit,
       take: limit,
     });
-    return { items: items.map(withStockSummary), total, page, limit };
+    const tiersByProduct = await this.loadPriceTiersFor(items.map((item) => item.id));
+    return {
+      items: items.map((item) => ({
+        ...withStockSummary(item),
+        priceTiers: tiersByProduct.get(item.id) ?? [],
+      })),
+      total,
+      page,
+      limit,
+    };
+  }
+
+  /** Quantity tiers for several products in one query, keyed by product id. */
+  async loadPriceTiersFor(
+    productIds: string[],
+  ): Promise<Map<string, { minQuantity: number; pricePerUnit: number }[]>> {
+    const map = new Map<string, { minQuantity: number; pricePerUnit: number }[]>();
+    if (productIds.length === 0) return map;
+    const rows = await this.dataSource.getRepository(ProductPriceTier).find({
+      where: { productId: In(productIds) },
+      order: { minQuantity: 'ASC' },
+    });
+    for (const row of rows) {
+      const list = map.get(row.productId) ?? [];
+      list.push({ minQuantity: row.minQuantity, pricePerUnit: Number(row.pricePerUnit) });
+      map.set(row.productId, list);
+    }
+    return map;
   }
 
   /**
@@ -690,7 +721,10 @@ export class ProductsService {
    * moderation fields are stripped from the response.
    */
   /** Admin view of any product in any approval or visibility state, with its vendor. */
-  async findForAdmin(id: string, actor: AuthenticatedUser): Promise<Product> {
+  async findForAdmin(
+    id: string,
+    actor: AuthenticatedUser,
+  ): Promise<Product & { priceTiers: { minQuantity: number; pricePerUnit: number }[] }> {
     const product = await this.productsRepository.findOne({
       where: { id },
       relations: { ...PRODUCT_RELATIONS, vendor: true },
@@ -702,10 +736,12 @@ export class ProductsService {
     if (product.vendor && !hasPermission(actor, Permission.VENDORS)) {
       product.vendor = maskVendorFinance(product.vendor);
     }
-    return withStockSummary(product);
+    return { ...withStockSummary(product), priceTiers: await this.loadPriceTiers(id) };
   }
 
-  async findPublicOrFail(id: string): Promise<Product> {
+  async findPublicOrFail(
+    id: string,
+  ): Promise<Product & { priceTiers: { minQuantity: number; pricePerUnit: number }[] }> {
     const product = await this.productsRepository.findOne({
       where: { id },
       relations: { ...PRODUCT_RELATIONS, vendor: true },
@@ -713,7 +749,8 @@ export class ProductsService {
     if (!product || !isProductPurchasable(product)) {
       throw new NotFoundException('Product not found');
     }
-    return { ...product, rejectionReason: null, vendor: null };
+    const priceTiers = await this.loadPriceTiers(id);
+    return { ...product, rejectionReason: null, vendor: null, priceTiers };
   }
 
   /**
@@ -749,13 +786,37 @@ export class ProductsService {
     const attributes = canonicaliseAttributes(dto.attributes);
     await this.assertUniqueAttributes(productId, attributes);
 
+    // An option without its own price follows the product price. The first option of a product
+    // with no price yet sets the product price.
+    let price: number;
+    let compareAtPrice: number | null;
+    if (dto.price === undefined) {
+      if (product.basePrice === null) {
+        throw new BadRequestException('Set the product price in the Price step first.');
+      }
+      price = Number(product.basePrice);
+      compareAtPrice = product.baseCompareAtPrice === null ? null : Number(product.baseCompareAtPrice);
+    } else {
+      price = dto.price;
+      compareAtPrice = dto.compareAtPrice ?? null;
+      if (product.basePrice === null) {
+        await this.dataSource
+          .getRepository(Product)
+          .update(productId, { basePrice: price, baseCompareAtPrice: compareAtPrice });
+        product.basePrice = price;
+        product.baseCompareAtPrice = compareAtPrice;
+      }
+    }
+    const priced = this.optionPricing(product, price, compareAtPrice);
+
     const variant = await this.variantsRepository.save(
       this.variantsRepository.create({
         productId,
         sku: dto.sku,
         attributes,
-        price: dto.price,
-        compareAtPrice: dto.compareAtPrice ?? null,
+        price: priced.price,
+        compareAtPrice: priced.compareAtPrice,
+        priceIsOverride: priced.priceIsOverride,
         isWholesaleEligible: dto.isWholesaleEligible ?? false,
         wholesaleMoq: dto.wholesaleMoq ?? null,
       }),
@@ -799,19 +860,45 @@ export class ProductsService {
       infer: true,
     }).priceChangeReapprovalPercent;
 
+    // Price rules: "usesProductPrice" returns the option to the product price; otherwise a price or
+    // compare-at price the vendor sends is kept on the option, and anything not sent stays as it is.
+    const { usesProductPrice, ...fields } = patch;
+    let priced: { price: number; compareAtPrice: number | null; priceIsOverride: boolean };
+    if (usesProductPrice === true) {
+      if (product.basePrice === null) {
+        throw new BadRequestException('Set the product price in the Price step first.');
+      }
+      priced = this.optionPricing(
+        product,
+        Number(product.basePrice),
+        product.baseCompareAtPrice === null ? null : Number(product.baseCompareAtPrice),
+      );
+    } else {
+      priced = this.optionPricing(
+        product,
+        dto.price ?? Number(variant.price),
+        dto.compareAtPrice !== undefined ? (dto.compareAtPrice ?? null) : (variant.compareAtPrice === null ? null : Number(variant.compareAtPrice)),
+      );
+    }
+
     await this.dataSource.transaction(async (em) => {
-      await em.getRepository(ProductVariant).update(variant.id, patch);
+      await em.getRepository(ProductVariant).update(variant.id, {
+        ...fields,
+        price: priced.price,
+        compareAtPrice: priced.compareAtPrice,
+        priceIsOverride: priced.priceIsOverride,
+      });
       await this.refreshMinPrice(em, productId);
 
       const priceChanged =
-        dto.price !== undefined &&
-        isMaterialPriceChange(Number(variant.price), dto.price, threshold);
+        priced.price !== Number(variant.price) &&
+        isMaterialPriceChange(Number(variant.price), priced.price, threshold);
       if (priceChanged) {
         await this.sendForReapprovalIfApproved(
           em,
           product,
           actor,
-          `Price changed from ${variant.price} to ${dto.price}`,
+          `Price changed from ${variant.price} to ${priced.price}`,
         );
       }
     });
@@ -822,6 +909,107 @@ export class ProductsService {
    * Recomputes products.min_price from the product's active variants. Call after every
    * variant write (create, price change, activation change) so the storefront sort stays correct.
    */
+  /**
+   * Checks an option's price against the product's, and says whether the option has its own price.
+   * An option that matches the product price and crossed-out price follows the product (no override).
+   */
+  private optionPricing(
+    product: Product,
+    price: number,
+    compareAtPrice: number | null,
+  ): { price: number; compareAtPrice: number | null; priceIsOverride: boolean } {
+    if (!(price > 0)) {
+      throw new BadRequestException('The price must be greater than zero.');
+    }
+    if (compareAtPrice !== null && compareAtPrice <= price) {
+      throw new BadRequestException('The crossed-out price must be higher than the price.');
+    }
+    const basePrice = product.basePrice === null ? null : Number(product.basePrice);
+    const baseCompare = product.baseCompareAtPrice === null ? null : Number(product.baseCompareAtPrice);
+    const priceIsOverride =
+      basePrice !== null && (price !== basePrice || compareAtPrice !== baseCompare);
+    return { price, compareAtPrice, priceIsOverride };
+  }
+
+  /**
+   * Saves the product's price, crossed-out price and quantity tiers in one transaction. Options
+   * without their own price move to the new price. A material change goes back for re-approval,
+   * the same as a variant price change.
+   */
+  async updateProductPricing(
+    productId: string,
+    dto: UpdateProductPricingDto,
+    actor: AuthenticatedUser,
+  ): Promise<{
+    price: number;
+    compareAtPrice: number | null;
+    tiers: { minQuantity: number; pricePerUnit: number }[];
+    /** Non-blocking notes, e.g. a bulk price that an option's own price already beats. */
+    warnings: string[];
+  }> {
+    const product = await this.findOrFail(productId);
+    await this.assertCanManage(product, actor);
+    this.assertDirectEditAllowed(product, actor);
+
+    const compareAtPrice = dto.compareAtPrice ?? null;
+    const priced = this.optionPricing(product, dto.price, compareAtPrice);
+    const tierError = tierProblem(dto.tiers, dto.price);
+    if (tierError) throw new BadRequestException(tierError);
+    const tiers = [...dto.tiers]
+      .sort((a, b) => a.minQuantity - b.minQuantity)
+      .map((tier) => ({ minQuantity: tier.minQuantity, pricePerUnit: tier.pricePerUnit }));
+
+    const threshold = this.configService.get('catalog', {
+      infer: true,
+    }).priceChangeReapprovalPercent;
+    const previousBase = product.basePrice === null ? null : Number(product.basePrice);
+
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(Product).update(productId, {
+        basePrice: priced.price,
+        baseCompareAtPrice: priced.compareAtPrice,
+      });
+      await em.query(
+        `UPDATE product_variants SET price = $1, compare_at_price = $2
+          WHERE product_id = $3 AND price_is_override = false`,
+        [priced.price, priced.compareAtPrice, productId],
+      );
+      await em.getRepository(ProductPriceTier).delete({ productId });
+      if (tiers.length > 0) {
+        await em.getRepository(ProductPriceTier).insert(
+          tiers.map((tier) => ({ productId, ...tier })),
+        );
+      }
+      await this.refreshMinPrice(em, productId);
+
+      if (previousBase !== null && isMaterialPriceChange(previousBase, priced.price, threshold)) {
+        await this.sendForReapprovalIfApproved(
+          em,
+          product,
+          actor,
+          `Price changed from ${previousBase} to ${priced.price}`,
+        );
+      }
+    });
+
+    // Only options with their own price can beat a bulk price. Their prices are not changed by this save.
+    const overridePrices = (product.variants ?? [])
+      .filter((variant) => variant.isActive && variant.priceIsOverride)
+      .map((variant) => Number(variant.price));
+    const warnings = tierWarnings(tiers, overridePrices);
+
+    return { price: priced.price, compareAtPrice: priced.compareAtPrice, tiers, warnings };
+  }
+
+  /** The product's quantity tiers, lowest minimum first. Public: shown on the product page. */
+  async loadPriceTiers(productId: string): Promise<{ minQuantity: number; pricePerUnit: number }[]> {
+    const rows = await this.dataSource.getRepository(ProductPriceTier).find({
+      where: { productId },
+      order: { minQuantity: 'ASC' },
+    });
+    return rows.map((row) => ({ minQuantity: row.minQuantity, pricePerUnit: Number(row.pricePerUnit) }));
+  }
+
   async refreshMinPrice(em: EntityManager, productId: string): Promise<void> {
     await em.query(
       `UPDATE products

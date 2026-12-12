@@ -116,6 +116,33 @@ export class Product {
   })
   minPrice: number | null;
 
+  /** The price the vendor enters once. Options without their own price follow it. */
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'base_price',
+    nullable: true,
+    transformer: {
+      to: (value?: number | null) => value,
+      from: (value?: string | null) => (value == null ? null : parseFloat(value)),
+    },
+  })
+  basePrice: number | null;
+
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    name: 'base_compare_at_price',
+    nullable: true,
+    transformer: {
+      to: (value?: number | null) => value,
+      from: (value?: string | null) => (value == null ? null : parseFloat(value)),
+    },
+  })
+  baseCompareAtPrice: number | null;
+
   @OneToMany(() => ProductVariant, (variant) => variant.product)
   variants: ProductVariant[];
 

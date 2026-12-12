@@ -21,10 +21,14 @@ export class CreateProductVariantDto {
   @IsObject()
   attributes?: Record<string, string>;
 
-  @ApiProperty({ example: 1999.0 })
+  @ApiPropertyOptional({
+    example: 1999.0,
+    description: 'Only when this option costs something other than the product price. Leave empty to follow it.',
+  })
+  @IsOptional()
   @IsNumber()
   @IsPositive()
-  price: number;
+  price?: number;
 
   @ApiPropertyOptional({ example: 2499.0 })
   @IsOptional()
