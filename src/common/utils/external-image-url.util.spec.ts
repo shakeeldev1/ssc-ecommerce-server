@@ -66,6 +66,13 @@ describe('validateExternalImageUrl', () => {
     );
   });
 
+  it('explains Google search thumbnails instead of the generic extension message', () => {
+    expect(
+      messageOf('https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRgI3fF6&s=10'),
+    ).toMatch(/Google search thumbnails can't be used/);
+    expect(messageOf('https://www.google.com/imgres?imgurl=x')).toMatch(/Google search thumbnails/);
+  });
+
   it('rejects a link that is too long', () => {
     const long = `https://cdn.example.com/${'a'.repeat(MAX_EXTERNAL_IMAGE_URL_LENGTH)}.jpg`;
     expect(messageOf(long)).toBe(

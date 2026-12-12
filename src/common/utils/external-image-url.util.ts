@@ -61,6 +61,16 @@ export function validateExternalImageUrl(raw: string): ExternalImageUrlResult {
     return { ok: false, message: 'Image link must point to a public server' };
   }
 
+  // Google search thumbnails (gstatic.com, google.com) are temporary copies served for search, not the
+  // product's own image, and they carry no file extension. Say so, rather than the generic message.
+  if (host === 'gstatic.com' || host.endsWith('.gstatic.com') || host === 'google.com' || host.endsWith('.google.com')) {
+    return {
+      ok: false,
+      message:
+        "Google search thumbnails can't be used. Upload the photo, or copy the image address from the product's own website.",
+    };
+  }
+
   const isKnownHost = KNOWN_IMAGE_HOSTS.has(host);
   if (!isKnownHost && !IMAGE_EXTENSION.test(parsed.pathname.toLowerCase())) {
     return {
