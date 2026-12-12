@@ -163,7 +163,6 @@ export class ProductsController {
     return this.productsService.findForAdmin(id, user);
   }
 
-  @Public()
   @ApiBearerAuth()
   @Roles(...CATALOG_MANAGERS)
   @RequirePermission(Permission.PRODUCTS)
