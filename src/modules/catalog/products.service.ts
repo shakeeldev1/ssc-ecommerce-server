@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { hasPermission, isStoreManager } from '@/modules/auth/access/permissions';
 import { CommissionAgreementsService } from '@/modules/commission-engine/services/commission-agreements.service';
 import { canEditDirectly } from '@/modules/catalog/utils/product-change-request.util';
@@ -39,7 +40,7 @@ import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-va
 import { UpdateProductPricingDto } from '@/modules/catalog/dto/update-product-pricing.dto';
 import { ProductPriceTier } from '@/modules/pricing/entities/product-price-tier.entity';
 import { tierProblem, tierWarnings } from '@/modules/pricing/utils/retail-price.util';
-import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
+import { CreateProductDto, SubmitProductDto } from '@/modules/catalog/dto/create-product.dto';
 import {
   ListMyProductsQueryDto,
   ListProductsQueryDto,
@@ -121,10 +122,15 @@ export class ProductsService {
     if (vendorId && dto.vendorCardDiscountPercent != null) {
       await this.commissionAgreements.assertCardDiscountFits(vendorId, dto.vendorCardDiscountPercent);
     }
-    // Admin/platform products go live immediately; vendor products await approval.
-    const approvalStatus = isStoreManager(actor)
-      ? ProductApprovalStatus.APPROVED
-      : ProductApprovalStatus.PENDING;
+    // Every new product starts as a draft: the owner completes it in the wizard, then submits it.
+    // Submitting sends a vendor's product to review; a store manager's product goes live directly.
+    const compareAtPrice = dto.compareAtPrice ?? null;
+    if (!(dto.price > 0)) {
+      throw new BadRequestException('The price must be greater than zero.');
+    }
+    if (compareAtPrice !== null && compareAtPrice <= dto.price) {
+      throw new BadRequestException('The crossed-out price must be higher than the price.');
+    }
 
     const product = this.productsRepository.create({
       name: dto.name,
@@ -136,7 +142,9 @@ export class ProductsService {
       vendorCardDiscountPercent: dto.vendorCardDiscountPercent ?? null,
       specifications: dto.specifications ?? null,
       slug: await this.generateUniqueSlug(dto.name),
-      approvalStatus,
+      approvalStatus: ProductApprovalStatus.DRAFT,
+      basePrice: dto.price,
+      baseCompareAtPrice: compareAtPrice,
     });
     const saved = await this.productsRepository.save(product);
     return this.findOrFail(saved.id);
@@ -364,6 +372,9 @@ export class ProductsService {
     reason?: string,
   ): Promise<Product> {
     const product = await this.findOrFail(id);
+    if (product.approvalStatus === ProductApprovalStatus.DRAFT) {
+      throw new BadRequestException('The vendor has not submitted this product for review yet.');
+    }
     const needsReason =
       status === ProductApprovalStatus.REJECTED ||
       status === ProductApprovalStatus.CHANGES_REQUESTED;
@@ -385,9 +396,26 @@ export class ProductsService {
   }
 
   /** Vendor resubmits a rejected or changes-requested product for another review. */
-  async submitForReview(id: string, actor: AuthenticatedUser): Promise<Product> {
+  async submitForReview(
+    id: string,
+    actor: AuthenticatedUser,
+    dto: SubmitProductDto = {},
+  ): Promise<Product> {
     const product = await this.findOrFail(id);
     await this.assertCanManage(product, actor);
+
+    if (product.approvalStatus === ProductApprovalStatus.DRAFT) {
+      await this.completeDraft(product, actor, dto.stock);
+      // A store manager's product goes live directly; a vendor's waits for an admin.
+      const next = isStoreManager(actor)
+        ? ProductApprovalStatus.APPROVED
+        : ProductApprovalStatus.PENDING;
+      await this.dataSource.transaction((em) =>
+        this.transitionApproval(em, id, ProductApprovalStatus.DRAFT, next, actor.id, null),
+      );
+      return this.findOrFail(id);
+    }
+
     // Approved products only return to review through a material edit, never by a manual submit.
     const resubmittable =
       product.approvalStatus === ProductApprovalStatus.REJECTED ||
@@ -409,6 +437,41 @@ export class ProductsService {
       ),
     );
     return this.findOrFail(id);
+  }
+
+  /**
+   * Checks a draft is complete before it is submitted. A product with no options gets one default
+   * option that carries the price and the stock, so it can be bought like any other product.
+   */
+  private async completeDraft(
+    product: Product,
+    actor: AuthenticatedUser,
+    stock: number | undefined,
+  ): Promise<void> {
+    if (product.basePrice === null) {
+      throw new BadRequestException('Set the price before submitting the product.');
+    }
+    const imageCount = await this.imagesRepository.count({ where: { productId: product.id } });
+    if (imageCount === 0) {
+      throw new BadRequestException('Add at least one product image before submitting.');
+    }
+
+    const variantCount = await this.variantsRepository.count({ where: { productId: product.id } });
+    if (variantCount > 0) return; // options carry their own stock
+
+    if (stock === undefined) {
+      throw new BadRequestException(
+        'Enter how many units you have to sell, since this product has no options.',
+      );
+    }
+    const sku = `${product.slug.toUpperCase().slice(0, 40)}-${randomBytes(3).toString('hex').toUpperCase()}`;
+    const variant = await this.createVariant(product.id, { sku, attributes: {} }, actor);
+    if (stock > 0) {
+      const place = product.vendorId
+        ? await this.vendorBranchesService.primaryBranchIdFor(product.vendorId)
+        : null;
+      await this.inventoryService.restock(variant.id, place, stock, actor.id, 'Opening stock');
+    }
   }
 
   /** Approval history, newest first. Admins see who made each change; vendors do not. */
@@ -720,6 +783,19 @@ export class ProductsService {
    * or from an unapproved vendor) is reported as not found, and vendor and
    * moderation fields are stripped from the response.
    */
+  /**
+   * The owner's view of their own product in any state, including a draft the storefront hides.
+   * Store managers can read any product. Carries the bulk prices, like the admin view.
+   */
+  async findManaged(
+    id: string,
+    actor: AuthenticatedUser,
+  ): Promise<Product & { priceTiers: { minQuantity: number; pricePerUnit: number }[] }> {
+    const product = await this.findOrFail(id);
+    await this.assertCanManage(product, actor);
+    return { ...product, priceTiers: await this.loadPriceTiers(id) };
+  }
+
   /** Admin view of any product in any approval or visibility state, with its vendor. */
   async findForAdmin(
     id: string,

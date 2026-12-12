@@ -1,9 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
+  IsInt,
   IsNumber,
   IsObject,
   IsOptional,
+  IsPositive,
   IsString,
   IsUUID,
   Max,
@@ -48,4 +50,29 @@ export class CreateProductDto {
   @IsOptional()
   @IsObject()
   specifications?: Record<string, string>;
+
+  /** Price per item. Required: a product is priced when it is created, and options follow it. */
+  @ApiProperty({ example: 200, description: 'Price per item (greater than zero)' })
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Enter the price per item (a number, such as 200).' })
+  @IsPositive({ message: 'The price must be greater than zero.' })
+  price: number;
+
+  /** Crossed-out price. Must be above the price when given. */
+  @ApiPropertyOptional({ example: 250, description: 'Crossed-out price, above the price' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  compareAtPrice?: number | null;
+}
+
+/** Sent when a draft is submitted for review. Stock is needed only for a product without options. */
+export class SubmitProductDto {
+  @ApiPropertyOptional({
+    example: 40,
+    description: 'Units on hand, for a product without options (whole number, zero or more)',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  stock?: number;
 }

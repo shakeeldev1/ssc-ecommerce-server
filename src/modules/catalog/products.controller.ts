@@ -29,7 +29,7 @@ import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
 import { AddImageUrlDto } from '@/modules/catalog/dto/add-image-url.dto';
 import { CreateProductVariantDto } from '@/modules/catalog/dto/create-product-variant.dto';
 import { UpdateProductPricingDto } from '@/modules/catalog/dto/update-product-pricing.dto';
-import { CreateProductDto } from '@/modules/catalog/dto/create-product.dto';
+import { CreateProductDto, SubmitProductDto } from '@/modules/catalog/dto/create-product.dto';
 import {
   ListMyProductsQueryDto,
   ListProductsQueryDto,
@@ -164,6 +164,20 @@ export class ProductsController {
   }
 
   @Public()
+  @ApiBearerAuth()
+  @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
+  @Get(':id/manage')
+  @ApiOperation({
+    summary: 'Owner or store manager: a product in any state (including drafts), with bulk prices',
+  })
+  findManaged(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<Product & { priceTiers: { minQuantity: number; pricePerUnit: number }[] }> {
+    return this.productsService.findManaged(id, user);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get a product with its variants and images' })
   async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Product> {
@@ -346,14 +360,19 @@ export class ProductsController {
   }
 
   @ApiBearerAuth()
-  @Roles(UserRole.VENDOR, UserRole.WHOLESALE_VENDOR)
+  @Roles(...CATALOG_MANAGERS)
+  @RequirePermission(Permission.PRODUCTS)
   @Post(':id/submit')
-  @ApiOperation({ summary: 'Vendor: resubmit a rejected or changes-requested product for review' })
+  @ApiOperation({
+    summary:
+      'Submit a draft for review (a store manager’s product goes live). Also resubmits a rejected or changes-requested product.',
+  })
   submitForReview(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SubmitProductDto,
   ): Promise<Product> {
-    return this.productsService.submitForReview(id, user);
+    return this.productsService.submitForReview(id, user, dto);
   }
 
   @ApiBearerAuth()
