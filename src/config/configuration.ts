@@ -126,17 +126,27 @@ export interface BrandConfig {
 // hosts don't have it. Override with DB_SSL if a host needs the opposite.
 const isLocalDbHost = (host: string): boolean => host === 'localhost' || host === '127.0.0.1';
 
+/**
+ * Turns CORS_ORIGIN into the exact origins browsers send: lowercase scheme and host, no trailing
+ * slash, no spaces, no duplicates. Browsers compare origins as exact strings, so a stray capital
+ * letter or slash in the setting makes every request from the site fail with a CORS error.
+ */
+export const parseCorsOrigins = (raw: string): string[] => {
+  const origins = raw
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean);
+  return [...new Set(origins)];
+};
+
 export default (): Configuration => ({
   app: {
     env: process.env.NODE_ENV ?? 'development',
     port: parseInt(process.env.PORT ?? '3000', 10),
     apiPrefix: process.env.API_PREFIX ?? 'api',
-    corsOrigins: (
-      process.env.CORS_ORIGIN ?? 'http://localhost:5173,https://SS-e-commerce.vercel.app'
-    )
-      .split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean),
+    corsOrigins: parseCorsOrigins(
+      process.env.CORS_ORIGIN ?? 'http://localhost:5173,https://ssc-e-commerce.vercel.app',
+    ),
     trustProxy: process.env.TRUST_PROXY === 'true',
     sensitiveRateLimit: parseInt(process.env.SENSITIVE_RATE_LIMIT ?? '30', 10),
   },
