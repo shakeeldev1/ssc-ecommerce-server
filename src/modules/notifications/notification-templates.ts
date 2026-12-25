@@ -122,4 +122,15 @@ export const emailTemplates = {
       `Your Student Smart Card ending ${maskedCardNumber} is now active. Enjoy your student benefits!`,
     ],
   }),
+
+  cardAlreadyActive: (maskedCardNumber: string): EmailDocument => ({
+    subject: 'Your Student Smart Card is already active',
+    preheader: `Your Student Smart Card ending ${maskedCardNumber} is already active \u2014 nothing more to do.`,
+    title: 'Your card is already active',
+    paragraphs: [
+      `Good news \u2014 your Student Smart Card ending ${maskedCardNumber} is already active, so there is nothing more to activate.`,
+      'You can sign in any time to view your digital card and QR code, and your cardholder pricing applies automatically at checkout.',
+    ],
+    cta: { label: 'View your Smart Card', path: '/customer/smart-card' },
+  }),
 };

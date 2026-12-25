@@ -14,7 +14,8 @@ import { escapeLike } from '@/common/utils/escape-like.util';
 import { PaginatedResult } from '@/common/interfaces/paginated-result.interface';
 import { AuditLogService } from '@/modules/audit-log/audit-log.service';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
-import type { BloodGroup } from '@/common/blood-group';
+import { DEFAULT_BLOOD_GROUP, type BloodGroup } from '@/common/blood-group';
+import type { ConsentRecord } from '@/common/legal/legal-consent';
 
 export interface CreateUserInput {
   email: string;
@@ -77,6 +78,28 @@ export class UsersService {
 
   async setPassword(id: string, passwordHash: string): Promise<void> {
     await this.usersRepository.update(id, { passwordHash, isPasswordSet: true });
+  }
+
+  /**
+   * Fills in the blood group only when the account has none recorded yet
+   * (still the 'not_confirmed' default), so activating a card never
+   * overwrites a value the holder already set.
+   */
+  async setBloodGroupIfMissing(id: string, bloodGroup: BloodGroup): Promise<void> {
+    if (bloodGroup === DEFAULT_BLOOD_GROUP) return;
+    await this.usersRepository.update(
+      { id, bloodGroup: DEFAULT_BLOOD_GROUP },
+      { bloodGroup },
+    );
+  }
+
+  /** Stamps the account's Terms/Privacy consent (used when an existing account re-consents during card activation). */
+  async recordConsent(id: string, consent: ConsentRecord): Promise<void> {
+    await this.usersRepository.update(id, {
+      termsAcceptedAt: consent.termsAcceptedAt,
+      privacyAcceptedAt: consent.privacyAcceptedAt,
+      legalVersion: consent.legalVersion,
+    });
   }
 
   async list(query: ListUsersQueryDto): Promise<PaginatedResult<User>> {

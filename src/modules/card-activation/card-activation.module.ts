@@ -17,6 +17,7 @@ import {
 import { HttpStudentSyncProvider } from '@/modules/card-activation/providers/http-student-sync.provider';
 import { MockStudentSyncProvider } from '@/modules/card-activation/providers/mock-student-sync.provider';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
+import { OtpModule } from '@/modules/otp/otp.module';
 import { SmartCardsModule } from '@/modules/smart-cards/smart-cards.module';
 import { StudentsModule } from '@/modules/students/students.module';
 import { UsersModule } from '@/modules/users/users.module';
@@ -30,6 +31,7 @@ import { UsersModule } from '@/modules/users/users.module';
     AuthModule,
     AuditLogModule,
     NotificationsModule,
+    OtpModule,
   ],
   controllers: [CardActivationController],
   providers: [

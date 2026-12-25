@@ -31,6 +31,7 @@ const buildService = (
       if (outcome instanceof Error) throw outcome;
       return outcome;
     }),
+    fetchAccountByEmail: vi.fn(),
   };
   const repository = {
     findOne: vi.fn(async () => existing),

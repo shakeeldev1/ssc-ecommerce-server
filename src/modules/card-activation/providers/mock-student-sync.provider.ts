@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ExternalHolderType } from '@/modules/students/enums/external-holder-type.enum';
 import {
   CardProfileOutcome,
+  ExternalAccount,
   ExternalCardProfile,
   StudentSyncProvider,
 } from '@/modules/card-activation/interfaces/student-sync-provider.interface';
@@ -50,6 +51,28 @@ export class MockStudentSyncProvider implements StudentSyncProvider {
   async fetchProfileOutcome(cardNumber: string): Promise<CardProfileOutcome> {
     const profile = await this.fetchProfile(cardNumber);
     return profile ? { kind: 'profile', profile } : { kind: 'not_found' };
+  }
+
+  /**
+   * Stand-in account lookup for local dev. Returns a holder account for any
+   * email EXCEPT one ending in "@newuser.test" (→ null, to exercise the
+   * "no .com account" path). An email starting "carded-" also gets an active
+   * card number so the account+card import path can be tested.
+   */
+  fetchAccountByEmail(email: string): Promise<ExternalAccount | null> {
+    const normalized = email.trim().toLowerCase();
+    if (normalized.endsWith('@newuser.test')) {
+      return Promise.resolve(null);
+    }
+    const hasCard = normalized.startsWith('carded-');
+    return Promise.resolve({
+      email: normalized,
+      fullName: `Imported ${normalized}`,
+      holderType: ExternalHolderType.INDIVIDUAL,
+      contactNumber: '+923000000002',
+      bloodGroup: 'O+',
+      activeCardNumber: hasCard ? 'IND-CARD-IMPORTED1' : null,
+    });
   }
 
   fetchProfile(cardNumber: string): Promise<ExternalCardProfile | null> {

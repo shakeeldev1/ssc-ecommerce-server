@@ -76,6 +76,21 @@ export type CardProfileOutcome =
   | { kind: 'not_found' }
   | { kind: 'unavailable'; code: string; message: string };
 
+/**
+ * A holder *account* on the issuer, looked up by email so SSC can import it into
+ * the store. Minimal identity only (no password) plus the holder's active card
+ * number, if any, so SSC can also pull the full card profile and link the card.
+ */
+export interface ExternalAccount {
+  email: string;
+  fullName: string;
+  holderType: ExternalHolderType;
+  contactNumber: string | null;
+  /** A standard blood-group value ('A+', …, 'not_confirmed') or null. */
+  bloodGroup: string | null;
+  activeCardNumber: string | null;
+}
+
 export interface StudentSyncProvider {
   requestOtp(cardNumber: string): Promise<void>;
   /**
@@ -86,4 +101,6 @@ export interface StudentSyncProvider {
   verifyOtp(cardNumber: string, code: string): Promise<boolean>;
   fetchProfile(cardNumber: string): Promise<ExternalCardProfile | null>;
   fetchProfileOutcome(cardNumber: string): Promise<CardProfileOutcome>;
+  /** Looks up a holder account by email; null when there's no importable account. */
+  fetchAccountByEmail(email: string): Promise<ExternalAccount | null>;
 }

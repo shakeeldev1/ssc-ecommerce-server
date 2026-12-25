@@ -2,6 +2,7 @@
 export enum NotificationEvent {
   REGISTRATION = 'registration',
   CARD_ACTIVATION = 'card_activation',
+  CARD_ALREADY_ACTIVE = 'card_already_active',
   ORDER_CONFIRMATION = 'order_confirmation',
   ORDER_ACCEPTED = 'order_accepted',
   ORDER_DISPATCHED = 'order_dispatched',

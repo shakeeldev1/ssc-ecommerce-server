@@ -121,6 +121,20 @@ export class NotificationsService {
     });
   }
 
+  /**
+   * Sent when a holder runs activation for a card that is already active on
+   * their account. A distinct event key from CARD_ACTIVATION so it is never
+   * suppressed by the dedupe on the original activation email.
+   */
+  cardAlreadyActive(userId: string, cardNumber: string): Promise<void> {
+    return this.guarded('card_already_active', userId, async () => {
+      const target = await this.userById(userId);
+      if (!target) return;
+      const masked = cardNumber.slice(-4);
+      await this.queue(`card:${cardNumber}:${NotificationEvent.CARD_ALREADY_ACTIVE}`, target, NotificationEvent.CARD_ALREADY_ACTIVE, emailTemplates.cardAlreadyActive(masked));
+    });
+  }
+
   // ---- Outbox ---------------------------------------------------------------------------------
 
   /** Sends a small batch right after a commit. Never throws. Rows left pending are retried by the scheduler. */

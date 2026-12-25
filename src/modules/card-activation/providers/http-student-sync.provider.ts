@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import { Configuration } from '@/config/configuration';
 import {
   CardProfileOutcome,
+  ExternalAccount,
   ExternalCardProfile,
   StudentSyncProvider,
 } from '@/modules/card-activation/interfaces/student-sync-provider.interface';
@@ -25,6 +26,15 @@ function toExternalHolderType(value: string): ExternalHolderType {
 
 interface ExternalVerifyResponse {
   valid: boolean;
+}
+
+interface ExternalAccountResponse {
+  email: string;
+  fullName: string;
+  holderType: 'student' | 'individual' | 'employee';
+  contactNumber: string | null;
+  bloodGroup: string | null;
+  activeCardNumber: string | null;
 }
 
 interface ExternalProfileResponse {
@@ -236,6 +246,39 @@ export class HttpStudentSyncProvider implements StudentSyncProvider {
         institutionCity: iSShool ? (body.institutionCity ?? null) : null,
         institutionContact: iSShool ? (body.institutionContact ?? null) : null,
       },
+    };
+  }
+
+  async fetchAccountByEmail(email: string): Promise<ExternalAccount | null> {
+    // Email in the body, never the URL/query (keeps it out of logs/history).
+    const response = await this.send(`${this.baseUrl}/integrations/ecommerce/accounts/lookup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': this.apiKey },
+      body: JSON.stringify({ email }),
+    });
+
+    // 404 = no importable account for this email. Also treat a deployment that
+    // doesn't have the route yet (older issuer) as "no account", not an outage,
+    // so sign-in on this store keeps working against an un-upgraded issuer.
+    if (response.status === 404) {
+      return null;
+    }
+
+    if (!response.ok) {
+      this.logger.warn(`account lookup failed: HTTP ${response.status}`);
+      throw new ServiceUnavailableException(
+        'The account service is temporarily unavailable. Please try again shortly.',
+      );
+    }
+
+    const body = (await response.json()) as ExternalAccountResponse;
+    return {
+      email: body.email,
+      fullName: body.fullName,
+      holderType: toExternalHolderType(body.holderType),
+      contactNumber: body.contactNumber ?? null,
+      bloodGroup: body.bloodGroup ?? null,
+      activeCardNumber: body.activeCardNumber ?? null,
     };
   }
 

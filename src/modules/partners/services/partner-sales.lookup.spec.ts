@@ -16,6 +16,7 @@ const buildService = (outcome: CardProfileOutcome | Error, localCard: unknown = 
       if (outcome instanceof Error) throw outcome;
       return outcome;
     }),
+    fetchAccountByEmail: vi.fn(),
   };
   const cardsRepository = { findOne: vi.fn(async () => localCard) };
   const partnersService = {

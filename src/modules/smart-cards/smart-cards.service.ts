@@ -49,6 +49,18 @@ export class SmartCardsService {
     return this.cardsRepository.findOne({ where: { cardNumber } });
   }
 
+  /**
+   * Like findByCardNumber but eager-loads the owning profile and its user, so
+   * the activation flow can tell whose account a card is already linked to
+   * (to re-sync their own card, or refuse one linked to someone else).
+   */
+  findByCardNumberWithHolder(cardNumber: string): Promise<SmartCard | null> {
+    return this.cardsRepository.findOne({
+      where: { cardNumber },
+      relations: { studentProfile: { user: true } },
+    });
+  }
+
   async getCurrentCard(userId: string): Promise<SmartCard> {
     const profile = await this.studentsService.findOrCreateForUser(userId);
     return this.getLatestCardOrFail(profile.id);
