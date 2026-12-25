@@ -11,6 +11,7 @@ import { LoginDto } from '@/modules/auth/dto/login.dto';
 import { RefreshTokenDto } from '@/modules/auth/dto/refresh-token.dto';
 import { RegisterResponseDto } from '@/modules/auth/dto/register-response.dto';
 import { RegisterDto } from '@/modules/auth/dto/register.dto';
+import { ResendVerificationDto } from '@/modules/auth/dto/resend-verification.dto';
 import { SetPasswordDto } from '@/modules/auth/dto/set-password.dto';
 import { VerifyEmailDto } from '@/modules/auth/dto/verify-email.dto';
 import { AuthenticatedUser } from '@/modules/auth/types/jwt-payload.interface';
@@ -38,6 +39,21 @@ export class AuthController {
   @ApiOperation({ summary: 'Verify the OTP sent to email and activate the account' })
   verifyEmail(@Body() dto: VerifyEmailDto): Promise<AuthTokensDto> {
     return this.authService.verifyEmail(dto.email, dto.code);
+  }
+
+  @Public()
+  @Post('resend-verification')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary:
+      'Re-send the email verification code. Quiet (204) for unknown or already-verified ' +
+      'emails; a real unverified account gets the code (or an error if sending fails / is on cooldown).',
+  })
+  async resendVerification(
+    @Body() dto: ResendVerificationDto,
+    @Req() request: Request,
+  ): Promise<void> {
+    await this.authService.resendEmailVerification(dto.email, request.ip);
   }
 
   @Public()

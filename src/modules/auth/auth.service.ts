@@ -212,6 +212,33 @@ export class AuthService {
   }
 
   /**
+   * Re-sends the email-verification code for an unverified account. Unknown,
+   * already-verified and suspended/blocked emails return quietly (no send), so
+   * this can't be used to enumerate accounts. For a genuine unverified account
+   * the provider/cooldown error IS surfaced, so the person gets honest feedback
+   * ("couldn't send, try again" / "please wait before requesting another code").
+   */
+  async resendEmailVerification(email: string, ipAddress?: string): Promise<void> {
+    const user = await this.usersService.findByEmail(email);
+    if (
+      !user ||
+      user.isEmailVerified ||
+      user.status === UserStatus.SUSPENDED ||
+      user.status === UserStatus.BLOCKED
+    ) {
+      return;
+    }
+    await this.otpService.requestOtp(user.email, OtpPurpose.EMAIL_VERIFICATION);
+    await this.auditLogService.record({
+      actorUserId: user.id,
+      action: 'auth.verification_resent',
+      entityName: 'User',
+      entityId: user.id,
+      ipAddress,
+    });
+  }
+
+  /**
    * Sends a password reset code if the account exists. The caller gets the same response either way,
    * so this cannot be used to find out which emails have accounts. A send failure or a cooldown is
    * logged here, never shown to the caller.
