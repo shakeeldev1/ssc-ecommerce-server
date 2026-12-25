@@ -80,7 +80,51 @@ export class MockStudentSyncProvider implements StudentSyncProvider {
     const issuedAt = new Date().toISOString();
     const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
-    if (cardNumber.toUpperCase().startsWith('IND-')) {
+    const upper = cardNumber.toUpperCase();
+
+    if (upper.startsWith('COR-') || upper.startsWith('EMP-')) {
+      return Promise.resolve({
+        cardNumber,
+        institutionId: null,
+        franchiseId: null,
+        holderType: ExternalHolderType.EMPLOYEE,
+        fullName: `Test Employee ${cardNumber}`,
+        email,
+        contactNumber: '+923000000003',
+        dateOfBirth: '1990-05-15',
+        gender: 'male',
+        photoUrl: null,
+        institutionName: null,
+        className: null,
+        issuedAt,
+        expiresAt,
+        institutionLogoUrl: null,
+        sectionName: null,
+        rollNumber: null,
+        productVariant: 10,
+        coverageAmount: 1_000_000,
+        fatherName: 'Javed Akhtar',
+        bFormNumber: null,
+        cnicNumber: '35202-7654321-1',
+        address: null,
+        city: null,
+        guardianName: null,
+        guardianRelationship: null,
+        guardianMobile: null,
+        nomineeName: 'Javed Akhtar',
+        nomineeRelationship: 'father',
+        nomineeMobile: '+923001234567',
+        institutionAddress: null,
+        institutionCity: null,
+        institutionContact: null,
+        companyName: 'Acme Technologies',
+        designation: 'IT Manager',
+        department: 'IT',
+        branchLocation: 'Vehari',
+      });
+    }
+
+    if (upper.startsWith('IND-')) {
       return Promise.resolve({
         cardNumber,
         institutionId: null,
@@ -115,6 +159,10 @@ export class MockStudentSyncProvider implements StudentSyncProvider {
         institutionAddress: null,
         institutionCity: null,
         institutionContact: null,
+        companyName: null,
+        designation: null,
+        department: null,
+        branchLocation: null,
       });
     }
 
@@ -152,6 +200,10 @@ export class MockStudentSyncProvider implements StudentSyncProvider {
       institutionAddress: 'Main Boulevard, Gulberg III',
       institutionCity: 'Lahore',
       institutionContact: '+924235710000',
+      companyName: null,
+      designation: null,
+      department: null,
+      branchLocation: null,
     });
   }
 }

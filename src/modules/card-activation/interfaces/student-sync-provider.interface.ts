@@ -59,6 +59,11 @@ export interface ExternalCardProfile {
   institutionAddress: string | null;
   institutionCity: string | null;
   institutionContact: string | null;
+  // Employee (corporate) cards only; null for students and individuals.
+  companyName: string | null;
+  designation: string | null;
+  department: string | null;
+  branchLocation: string | null;
 }
 
 /**

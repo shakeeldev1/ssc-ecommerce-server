@@ -76,6 +76,10 @@ interface ExternalProfileResponse {
   institutionAddress?: string | null;
   institutionCity?: string | null;
   institutionContact?: string | null;
+  companyName?: string | null;
+  designation?: string | null;
+  department?: string | null;
+  branchLocation?: string | null;
 }
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -245,6 +249,11 @@ export class HttpStudentSyncProvider implements StudentSyncProvider {
         institutionAddress: iSShool ? (body.institutionAddress ?? null) : null,
         institutionCity: iSShool ? (body.institutionCity ?? null) : null,
         institutionContact: iSShool ? (body.institutionContact ?? null) : null,
+        // Employee (corporate) cards only; the issuer sends null for others.
+        companyName: body.companyName ?? null,
+        designation: body.designation ?? null,
+        department: body.department ?? null,
+        branchLocation: body.branchLocation ?? null,
       },
     };
   }

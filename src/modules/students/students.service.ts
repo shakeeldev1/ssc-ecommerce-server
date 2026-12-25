@@ -157,6 +157,11 @@ export class StudentsService {
       externalInstitutionAddress: isStudent ? externalProfile.institutionAddress : null,
       externalInstitutionCity: isStudent ? externalProfile.institutionCity : null,
       externalInstitutionContact: isStudent ? externalProfile.institutionContact : null,
+      // Employee (corporate) cards only; the issuer sends null for other types.
+      externalCompanyName: externalProfile.companyName ?? null,
+      externalDesignation: externalProfile.designation ?? null,
+      externalDepartment: externalProfile.department ?? null,
+      externalBranchLocation: externalProfile.branchLocation ?? null,
       externalSyncedAt: new Date(),
     });
   }

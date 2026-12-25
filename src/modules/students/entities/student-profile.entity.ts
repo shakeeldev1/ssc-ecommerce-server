@@ -168,6 +168,19 @@ export class StudentProfile {
   @Column({ type: 'varchar', length: 32, name: 'external_institution_contact', nullable: true })
   externalInstitutionContact: string | null;
 
+  // Employee (corporate) cards only; null for students and individuals.
+  @Column({ type: 'varchar', length: 200, name: 'external_company_name', nullable: true })
+  externalCompanyName: string | null;
+
+  @Column({ type: 'varchar', length: 120, name: 'external_designation', nullable: true })
+  externalDesignation: string | null;
+
+  @Column({ type: 'varchar', length: 120, name: 'external_department', nullable: true })
+  externalDepartment: string | null;
+
+  @Column({ type: 'varchar', length: 200, name: 'external_branch_location', nullable: true })
+  externalBranchLocation: string | null;
+
   @Column({ type: 'timestamptz', name: 'external_synced_at', nullable: true })
   externalSyncedAt: Date | null;
 
