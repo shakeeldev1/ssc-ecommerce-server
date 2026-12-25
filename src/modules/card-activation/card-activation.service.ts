@@ -124,7 +124,7 @@ export class CardActivationService {
   ): Promise<CardActivationResultDto> {
     const normalized = normalizeEmail(email);
 
-    // Consume the OTP first — nothing is created until the email is proven.
+    // Consume the OTP first - nothing is created until the email is proven.
     await this.otpService.verifyOtp(normalized, code, OtpPurpose.ACCOUNT_IMPORT);
 
     if (await this.usersService.findByEmail(normalized)) {
@@ -194,7 +194,7 @@ export class CardActivationService {
     return this.result(user, 'created', cardStatus);
   }
 
-  /** Uses the form value if given, else the issuer's, else the safe default — always a valid group. */
+  /** Uses the form value if given, else the issuer's, else the safe default - always a valid group. */
   private resolveBloodGroup(
     form: BloodGroup | undefined,
     external: string | null,

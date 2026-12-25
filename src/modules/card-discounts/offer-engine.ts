@@ -25,7 +25,7 @@ export interface EngineOffer {
   campaignId: string;
   name: string;
   discountType: 'percent' | 'fixed';
-  /** Percent (0–100) for a percentage offer; PKR for a fixed offer. */
+  /** Percent (0-100) for a percentage offer; PKR for a fixed offer. */
   value: number;
   maxDiscountPerOrder: number | null;
   /** Money this offer may still give away; null = no budget. */

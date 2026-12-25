@@ -72,7 +72,7 @@ export class CreateDiscountCampaignDto {
   @MaxLength(500)
   description?: string;
 
-  /** 'percent': value is 0–100. 'fixed': value is PKR off. */
+  /** 'percent': value is 0-100. 'fixed': value is PKR off. */
   @IsIn(['percent', 'fixed'])
   discountType: 'percent' | 'fixed';
 

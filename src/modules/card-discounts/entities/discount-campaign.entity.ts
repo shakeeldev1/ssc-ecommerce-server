@@ -51,7 +51,7 @@ export class DiscountCampaign {
   @Column({ name: 'discount_type', type: 'varchar', length: 10 })
   discountType: CardDiscountType;
 
-  /** Percentage (0–100) when discountType is percent; PKR amount when fixed. */
+  /** Percentage (0-100) when discountType is percent; PKR amount when fixed. */
   @Column({ type: 'numeric', precision: 12, scale: 2, transformer: decimalTransformer })
   value: number;
 

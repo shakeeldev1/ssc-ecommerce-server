@@ -80,7 +80,7 @@ export class CreateVendorBranchDto {
   @MaxLength(255)
   email?: string;
 
-  @ApiPropertyOptional({ example: 'Mon–Sat 10:00–20:00' })
+  @ApiPropertyOptional({ example: 'Mon-Sat 10:00-20:00' })
   @Transform(trimmed)
   @IsOptional()
   @IsString()

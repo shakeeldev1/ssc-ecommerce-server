@@ -57,7 +57,7 @@ export class VendorBranch {
   @Column({ type: 'varchar', length: 255, nullable: true })
   email: string | null;
 
-  /** Free text, for example "Mon–Sat 10:00–20:00". */
+  /** Free text, for example "Mon-Sat 10:00-20:00". */
   @Column({ type: 'varchar', length: 255, name: 'operating_hours', nullable: true })
   operatingHours: string | null;
 

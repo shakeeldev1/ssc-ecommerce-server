@@ -106,7 +106,7 @@ export class StudentProfile {
   @Column({ type: 'varchar', length: 50, name: 'external_roll_number', nullable: true })
   externalRollNumber: string | null;
 
-  /** EFU takaful product variant (1–10) from the issuer, if set. */
+  /** EFU takaful product variant (1-10) from the issuer, if set. */
   @Column({ type: 'int', name: 'external_product_variant', nullable: true })
   externalProductVariant: number | null;
 
